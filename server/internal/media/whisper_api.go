@@ -1,7 +1,6 @@
 package media
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,33 +54,48 @@ func TranscribeWithAPI(ctx context.Context, apiKey, baseURL, model, localFile st
 	}
 	defer cleanup()
 
+	// OpenAI Whisper API 上限为 25MB；超过上限时明确报错，绝不把超大文件读入内存或发给接口
+	const maxWhisperAPIMediaBytes int64 = 25 * 1000 * 1000
+	if st, stErr := os.Stat(uploadPath); stErr != nil {
+		return nil, fmt.Errorf("stat audio file: %w", stErr)
+	} else if st.Size() > maxWhisperAPIMediaBytes {
+		return nil, fmt.Errorf("audio for Whisper API is %.1f MB, exceeds 25 MB limit (ffmpeg compression unavailable or insufficient)", float64(st.Size())/(1024*1024))
+	}
+
 	f, err := os.Open(uploadPath)
 	if err != nil {
 		return nil, fmt.Errorf("open audio file: %w", err)
 	}
 	defer f.Close()
 
-	var bodyBuf bytes.Buffer
-	mw := multipart.NewWriter(&bodyBuf)
-	part, err := mw.CreateFormFile("file", filepath.Base(uploadPath))
-	if err != nil {
-		return nil, err
-	}
-	if _, err := io.Copy(part, f); err != nil {
-		return nil, fmt.Errorf("copy audio to multipart: %w", err)
-	}
-	_ = mw.WriteField("model", model)
-	_ = mw.WriteField("response_format", "verbose_json")
-	if err := mw.Close(); err != nil {
-		return nil, err
-	}
+	// 使用 io.Pipe 流式构造 multipart，内存占用恒定（数十 KB），不随音频体积线性增长
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	contentType := mw.FormDataContentType()
+	go func() {
+		part, wErr := mw.CreateFormFile("file", filepath.Base(uploadPath))
+		if wErr == nil {
+			_, wErr = io.Copy(part, f)
+		}
+		if wErr == nil {
+			wErr = mw.WriteField("model", model)
+		}
+		if wErr == nil {
+			wErr = mw.WriteField("response_format", "verbose_json")
+		}
+		if closeErr := mw.Close(); wErr == nil {
+			wErr = closeErr
+		}
+		_ = pw.CloseWithError(wErr)
+	}()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/audio/transcriptions", &bodyBuf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/audio/transcriptions", pr)
 	if err != nil {
+		_ = pr.Close()
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := (&http.Client{Timeout: 0}).Do(req)
 	if err != nil {

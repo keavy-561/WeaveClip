@@ -131,25 +131,35 @@ func (s *GenerateService) ensureAssetTranscript(ctx context.Context, asset *mode
 	}
 	defer cleanup()
 	tr, asrErr := media.TranscribeAuto(actx, local, s.whisperAPIKey, s.whisperBaseURL)
-	analysis := map[string]any{}
-	if len(asset.Analysis) > 0 {
-		_ = json.Unmarshal(asset.Analysis, &analysis)
-	}
+	patch := map[string]any{}
 	if asrErr != nil {
 		if errors.Is(asrErr, media.ErrWhisperUnavailable) {
-			analysis["transcriptStatus"] = "whisper not available"
+			patch["transcriptStatus"] = "whisper not available"
 		} else {
-			analysis["transcriptError"] = asrErr.Error()
+			patch["transcriptError"] = asrErr.Error()
 		}
 	} else if tr != nil {
-		analysis["transcript"] = tr
+		patch["transcript"] = tr
+	}
+	if len(patch) > 0 {
+		// 数据库侧原子合并，避免覆盖并发 /analyze 刚写入的 scenes/vision 结果
+		if uErr := s.assets.MergeAnalysis(asset.ID, patch); uErr != nil {
+			slog.Warn("generate save transcript failed", "assetId", asset.ID, "error", uErr)
+			return
+		}
+	}
+	// 内存中的 asset.Analysis 同步合并最新补丁供本次生成的字幕映射立即使用
+	analysis := map[string]any{}
+	if fresh, gErr := s.assets.Get(asset.ID); gErr == nil && fresh != nil && len(fresh.Analysis) > 0 {
+		_ = json.Unmarshal(fresh.Analysis, &analysis)
+	} else if len(asset.Analysis) > 0 {
+		_ = json.Unmarshal(asset.Analysis, &analysis)
+	}
+	for k, v := range patch {
+		analysis[k] = v
 	}
 	if b, mErr := json.Marshal(analysis); mErr == nil {
-		if uErr := s.assets.UpdateAnalysis(asset.ID, b); uErr == nil {
-			asset.Analysis = b
-		} else {
-			slog.Warn("generate save transcript failed", "assetId", asset.ID, "error", uErr)
-		}
+		asset.Analysis = b
 	}
 }
 

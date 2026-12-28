@@ -367,14 +367,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // 按源素材时长截断片段，避免高光靠近片尾时超出素材可用长度
       const asset = get().assets.find((a) => a.id === assetId);
       const srcDur = Number(asset?.duration) || 0;
-      let start = Math.max(0, sourceStart);
-      let len = Math.max(0.3, duration);
-      if (srcDur > 0) {
-        len = Math.min(len, srcDur);
-        start = Math.min(start, Math.max(0, srcDur - len));
-        len = Math.min(len, srcDur - start);
-      }
-      const res = insertHighlightSegment(get().dsl, { assetId, sourceStart: start, duration: len });
+      const res = insertHighlightSegment(get().dsl, {
+        assetId,
+        sourceStart,
+        duration,
+        maxSourceDuration: srcDur > 0 ? srcDur : undefined,
+      });
       if (!res.added) return false;
       pushSnapshot('插入 AI 高光片段');
       set((st) => ({ dsl: res.dsl, version: st.version + 1 }));

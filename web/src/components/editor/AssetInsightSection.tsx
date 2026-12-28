@@ -34,6 +34,7 @@ export function AssetInsightSection({ projectId }: { projectId: string }) {
     setStatusNote(null);
     let cancelled = false;
     const timerRef: { t?: ReturnType<typeof setInterval> } = {};
+    let consecutiveErrors = 0;
     const stop = () => {
       cancelled = true;
       if (timerRef.t) clearInterval(timerRef.t);
@@ -48,6 +49,7 @@ export function AssetInsightSection({ projectId }: { projectId: string }) {
         if (cancelled) return;
         try {
           const st = await analyzeService.status(projectId, id);
+          consecutiveErrors = 0;
           setProgress(Math.max(0, Math.min(100, Number(st.progress ?? 0))));
           for (const r of st.results || []) {
             if (r.analysis) updateAsset(String(r.assetId), { analysis: r.analysis });
@@ -67,6 +69,9 @@ export function AssetInsightSection({ projectId }: { projectId: string }) {
             setErrorMsg(st.error || t('editor.insight.failed'));
           }
         } catch (err) {
+          // 单次网络抖动不终止轮询：连续失败达到 6 次（约 9 秒）才判定异常停止
+          consecutiveErrors += 1;
+          if (consecutiveErrors < 6) return;
           stop();
           setRunning(false);
           setErrorMsg(err instanceof Error ? err.message : t('editor.insight.failed'));

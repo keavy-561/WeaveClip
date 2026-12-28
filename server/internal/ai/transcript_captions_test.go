@@ -42,3 +42,20 @@ func TestSummarizeAssetsIncludesTranscript(t *testing.T) {
 		t.Fatalf("expected transcript in asset summary, got %+v", out)
 	}
 }
+
+func TestBuildTranscriptCaptionsSkipsShortIntervalWithoutPanic(t *testing.T) {
+	// 第一句被下一句起点裁到 <0.2s 丢弃后，第二句遍历不能索引空 clips[-1]
+	dsl := &DSLTimeline{
+		FPS: 30, Duration: 10,
+		Canvas: DSLCanvas{Width: 1920, Height: 1080},
+		Tracks: []DSLTrack{{ID: "v1-main", Type: "video", Clips: []DSLClip{{
+			ID: "c1", Type: "video", AssetID: "7", Start: 0, End: 5, TrimIn: 0, Speed: 1,
+		}}}},
+	}
+	analysis := datatypes.JSON(`{"transcript":{"segments":[{"start":0,"end":1.0,"text":"a"},{"start":0.1,"end":0.5,"text":"b"}]}}`)
+	assets := []model.Asset{{ID: 7, Type: "video", Analysis: analysis}}
+	caps := BuildTranscriptCaptions(dsl, assets)
+	if len(caps) == 0 || caps[0].Text != "b" {
+		t.Fatalf("expected remaining interval 'b' to be emitted safely, got %+v", caps)
+	}
+}

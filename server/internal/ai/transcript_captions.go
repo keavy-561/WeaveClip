@@ -169,7 +169,7 @@ func BuildTranscriptCaptions(dsl *DSLTimeline, assets []model.Asset) []DSLClip {
 	clips := make([]DSLClip, 0, len(out))
 	for i, it := range out {
 		st, en := it.start, it.end
-		if i > 0 && st < clips[len(clips)-1].End {
+		if len(clips) > 0 && st < clips[len(clips)-1].End {
 			st = clips[len(clips)-1].End
 		}
 		if i+1 < len(out) && out[i+1].start > st && out[i+1].start < en {

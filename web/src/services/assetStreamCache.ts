@@ -80,12 +80,12 @@ export function useAssetMediaUrl(asset: Asset | undefined): { url: string | null
     let cancelled = false;
     if (!asset) {
       setState({ url: null, failed: false });
-      return;
+      return () => { cancelled = true; };
     }
     const immediate = resolveImmediateMediaUrl(asset);
     if (immediate) {
       setState({ url: immediate, failed: false });
-      return;
+      return () => { cancelled = true; };
     }
     if (isRealApiMode() && /^\d+$/.test(String(asset.id))) {
       setState({ url: null, failed: false });
@@ -97,7 +97,7 @@ export function useAssetMediaUrl(asset: Asset | undefined): { url: string | null
             setState({ url: asset.playbackUrl || null, failed: !asset.playbackUrl });
           }
         });
-      return;
+      return () => { cancelled = true; };
     }
     setState({ url: asset.playbackUrl || null, failed: false });
     return () => { cancelled = true; };

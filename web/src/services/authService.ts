@@ -30,12 +30,38 @@ export const mockAccount = {
 };
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const MOCK_USERS_KEY = 'weaveclip-mock-accounts';
+
+interface MockAccountRecord { email: string; password: string; user: User }
+
+function loadMockAccounts(): MockAccountRecord[] {
+  try {
+    const raw = localStorage.getItem(MOCK_USERS_KEY);
+    return raw ? (JSON.parse(raw) as MockAccountRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMockAccounts(list: MockAccountRecord[]): void {
+  try { localStorage.setItem(MOCK_USERS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
 
 export const authService = {
   async register(email: string, password: string, name?: string): Promise<User> {
     if (isMockMode()) {
       await delay(300);
-      return { ...mockAccount.user, email, name: name || mockAccount.user.name };
+      if (password.length < 8) throw new Error('password must be at least 8 characters');
+      const list = loadMockAccounts();
+      const user: User = {
+        ...mockAccount.user,
+        id: `user_mock_${list.length + 1}_${Date.now()}`,
+        email,
+        name: name || email.split('@')[0] || mockAccount.user.name,
+      };
+      list.push({ email, password, user });
+      saveMockAccounts(list);
+      return user;
     }
     const { data } = await api.post<{ user: User }>('/auth/register', { email, password, name });
     return normalizeUser(data.user);
@@ -46,6 +72,10 @@ export const authService = {
       await delay(300);
       if (email === mockAccount.email && password === mockAccount.password) {
         return { token: 'mock-token-demo', user: mockAccount.user };
+      }
+      const found = loadMockAccounts().find((a) => a.email === email && a.password === password);
+      if (found) {
+        return { token: `mock-token-${found.user.id}`, user: found.user };
       }
       throw new Error('Invalid email or password');
     }

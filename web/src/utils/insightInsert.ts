@@ -44,20 +44,29 @@ export function mapTranscriptsToTimeline(dsl: VideoDSL, assets: Asset[]): Array<
 /** 在视频轨末尾插入指定源入点的高光片段（避免与同轨现有片段重叠），更新 timeline duration */
 export function insertHighlightSegment(
   dsl: VideoDSL,
-  opts: { assetId: string; sourceStart: number; duration: number }
+  opts: { assetId: string; sourceStart: number; duration: number; maxSourceDuration?: number }
 ): { dsl: VideoDSL; added: boolean } {
   const track = dsl.tracks.find((t) => t.id === 'v1-main') || dsl.tracks.find((t) => t.type === 'video');
   if (!track) return { dsl, added: false };
+  const maxDur = opts.maxSourceDuration && opts.maxSourceDuration > 0 ? opts.maxSourceDuration : undefined;
+  const minDur = maxDur !== undefined ? Math.min(0.5, maxDur) : 0.5;
+  let sourceStart = Math.max(0, opts.sourceStart);
+  let duration = Math.max(minDur, opts.duration);
+  if (maxDur !== undefined) {
+    duration = Math.min(duration, maxDur);
+    sourceStart = Math.min(sourceStart, Math.max(0, maxDur - duration));
+  }
+  sourceStart = Number(sourceStart.toFixed(3));
+  duration = Number(duration.toFixed(3));
   const start = track.clips.length
     ? Number(Math.max(...track.clips.map((c) => c.start + c.duration)).toFixed(3))
     : 0;
-  const duration = Number(Math.max(0.5, opts.duration).toFixed(3));
   const clip: Clip = {
     id: uid('clip'),
     assetId: String(opts.assetId),
     start,
     duration,
-    sourceStart: Number(Math.max(0, opts.sourceStart).toFixed(3)),
+    sourceStart,
     speed: 1,
     volume: 1,
   };

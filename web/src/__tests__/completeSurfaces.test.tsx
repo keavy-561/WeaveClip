@@ -352,3 +352,32 @@ describe('Codex round-1 review regressions', () => {
     expect(screen.queryByTestId('gen-load-btn')).toBeNull();
   }, 12000);
 });
+
+describe('Codex round-2 review regressions', () => {
+  it('mock registration immediately yields credentials that can log in', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock');
+    const email = `new-${Date.now()}@example.com`;
+    await authService.register(email, 'newpass1234', 'New User');
+    const res = await authService.login(email, 'newpass1234');
+    expect(res.token).toBeTruthy();
+    expect(res.user.email).toBe(email);
+    localStorage.removeItem('weaveclip-mock-accounts');
+  });
+
+  it('mock outline honors English language and buildLocalOutline matches backend copy', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock');
+    const res = await aiOutlineService.generate({
+      prompt: 'Cyberpunk city night', ratio: '16:9', durationSec: 20, style: 'neon', language: 'en-US',
+    });
+    expect(res.scenes[0].title).toContain('Act 1');
+    expect(res.scenes[0].summary).toContain('Cyberpunk city night');
+  });
+
+  it('insertHighlightSegment never exceeds a tiny maxSourceDuration', () => {
+    const dsl = createEmptyEditorDSL('16:9');
+    const res = insertHighlightSegment(dsl, { assetId: 'x', sourceStart: 0.2, duration: 3, maxSourceDuration: 0.3 });
+    const clip = res.dsl.tracks.flatMap((t) => t.clips).find((c) => c.assetId === 'x')!;
+    expect(clip.sourceStart + clip.duration).toBeLessThanOrEqual(0.301);
+    expect(clip.duration).toBeLessThanOrEqual(0.3);
+  });
+});
