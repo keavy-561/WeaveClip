@@ -41,7 +41,10 @@
     "templatesTitle": "Inspiration Templates",
     "templatesSub": "Pick a rhythm, then make it yours with one sentence.",
     "usersUnit": "creators",
-    "emptySearch": "No matching drafts. Try another keyword."
+    "emptySearch": "No matching drafts. Try another keyword.",
+    "emptyDrafts": "No cloud drafts yet — create your first AI video",
+    "retry": "Retry",
+    "draftsLoadFailed": "Failed to load drafts"
   },
   "create": {
     "badge": "AI Creation Wizard",
@@ -232,7 +235,10 @@
       "download": "Save preview frame",
       "failed": "Render failed. Please try again.",
       "realNotice": "Real mode: submitted to the backend FFmpeg render queue. Download is available once completed.",
-      "downloadVideo": "Download video"
+      "downloadVideo": "Download video",
+      "mp4Only": "The real rendering engine outputs MP4 (H.264)",
+      "savingTimeline": "Saving latest timeline…",
+      "timelineSaveFailed": "Failed to save timeline before export"
     },
     "brand": {
       "title": "Brand Kit",

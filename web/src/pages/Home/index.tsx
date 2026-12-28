@@ -1,31 +1,112 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Play, Plus, Search, Sparkles, Wand2, Clock, Film, Zap } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { TopNav } from '@/components/TopNav';
-import { MOCK_DRAFTS, MOCK_TEMPLATES } from '@/data/mockProject';
+import { MOCK_DRAFTS, MOCK_TEMPLATES, type DraftCardItem } from '@/data/mockProject';
+import { projectService } from '@/services/projectService';
+import type { Project } from '@/types/project';
+import { isRealApiMode } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 export function HomePage() {
-  const { t } = useAppTranslation();
+  const { t, language } = useAppTranslation();
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'recent' | 'ai'>('all');
+  const realMode = isRealApiMode();
+  const [realProjects, setRealProjects] = useState<Project[]>([]);
+  const [loadingDrafts, setLoadingDrafts] = useState(realMode);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    if (!realMode) return;
+    let cancelled = false;
+    setLoadingDrafts(true);
+    setDraftsError(null);
+    projectService
+      .list()
+      .then((list) => {
+        if (cancelled) return;
+        setRealProjects(list.map((p) => ({ ...p, id: String(p.id) })));
+        setLoadingDrafts(false);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setDraftsError(err instanceof Error ? err.message : t('home.draftsLoadFailed'));
+        setLoadingDrafts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [realMode, reloadTick, t]);
+
+  const isZh = language.toLowerCase().startsWith('zh');
+  const formatRelative = (iso?: string): string => {
+    if (!iso) return '';
+    const ts = Date.parse(iso);
+    if (Number.isNaN(ts)) return '';
+    const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (diffMin < 1) return isZh ? '刚刚' : 'Just now';
+    if (diffMin < 60) return isZh ? `${diffMin} 分钟前` : `${diffMin}m ago`;
+    const hours = Math.floor(diffMin / 60);
+    if (hours < 24) return isZh ? `${hours} 小时前` : `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return isZh ? `${days} 天前` : `${days}d ago`;
+    return new Date(ts).toLocaleDateString(isZh ? 'zh-CN' : 'en-US');
+  };
+  const formatDuration = (sec?: number | null): string => {
+    const total = Math.max(0, Math.round(sec || 0));
+    const m = String(Math.floor(total / 60)).padStart(2, '0');
+    const s = String(total % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const realCards: Array<DraftCardItem & { updatedTs: number }> = useMemo(
+    () =>
+      realProjects.map((p, idx) => {
+        const ratio = p.aspectRatio || '16:9';
+        const ts = Date.parse(p.updatedAt || '') || 0;
+        return {
+          id: String(p.id),
+          projectId: String(p.id),
+          title: p.name || `Project #${p.id}`,
+          updatedLabel: formatRelative(p.updatedAt),
+          resolution: ratio === '16:9' ? '1080P' : ratio,
+          duration: formatDuration(p.duration),
+          ratio,
+          thumb: p.thumbnailUrl || ['/samples/tokyo-street.jpg', '/samples/cafe.jpg', '/samples/night-alley.jpg'][idx % 3],
+          aiAssisted: p.status === 'ready' || Boolean(p.style),
+          updatedTs: ts,
+        };
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [realProjects, isZh]
+  );
+
+  const latestRealId = useMemo(() => {
+    if (!realCards.length) return null;
+    return [...realCards].sort((a, b) => b.updatedTs - a.updatedTs)[0].projectId;
+  }, [realCards]);
 
   const goCreate = (text?: string) => {
     const q = text || prompt;
     navigate(q ? `/create?prompt=${encodeURIComponent(q)}` : '/create');
   };
 
-  const drafts = MOCK_DRAFTS.filter((d) => {
-    const okQ = !query || d.title.toLowerCase().includes(query.toLowerCase());
-    const okF = filter === 'all' || (filter === 'ai' ? d.aiAssisted : true);
-    return okQ && okF;
-  });
+  const sourceDrafts: Array<DraftCardItem & { updatedTs?: number }> = realMode ? realCards : MOCK_DRAFTS;
+  const drafts = sourceDrafts
+    .filter((d) => {
+      const okQ = !query || d.title.toLowerCase().includes(query.toLowerCase());
+      const okF = filter === 'all' || (filter === 'ai' ? Boolean(d.aiAssisted) : true);
+      return okQ && okF;
+    })
+    .sort((a, b) => (realMode ? (filter === 'recent' || filter === 'all' ? (b.updatedTs || 0) - (a.updatedTs || 0) : 0) : 0));
 
   return (
     <div className="min-h-screen bg-weave-bg text-weave-txt" data-testid="home-page">
@@ -85,12 +166,17 @@ export function HomePage() {
             </div>
 
             <div className="mt-7 flex items-center gap-4">
-              <Button variant="default" size="lg" onClick={() => navigate('/editor/demo-tokyo')} data-testid="hero-open-editor">
+              <Button
+                variant="default"
+                size="lg"
+                onClick={() => (realMode ? (latestRealId ? navigate(`/editor/${latestRealId}`) : goCreate()) : navigate('/editor/demo-tokyo'))}
+                data-testid="hero-open-editor"
+              >
                 <Play size={15} fill="currentColor" />
                 {t('home.openEditor')}
               </Button>
               <div className="flex items-center gap-5 pl-2 text-xs text-weave-txt3">
-                <div className="flex items-center gap-1.5"><Film size={14} className="text-weave-teal" /><strong className="text-base font-bold text-weave-txt">8</strong>{t('home.statDrafts')}</div>
+                <div className="flex items-center gap-1.5"><Film size={14} className="text-weave-teal" /><strong className="text-base font-bold text-weave-txt" data-testid="home-draft-count">{realMode ? realProjects.length : 8}</strong>{t('home.statDrafts')}</div>
                 <div className="flex items-center gap-1.5"><Zap size={14} className="text-weave-ai" /><strong className="text-base font-bold text-weave-txt">10+</strong>{t('home.statAssets')}</div>
                 <div className="hidden items-center gap-1.5 sm:flex"><Clock size={14} className="text-weave-teal" /><strong className="text-base font-bold text-weave-txt">-72%</strong>{t('home.statSaved')}</div>
               </div>
@@ -131,7 +217,8 @@ export function HomePage() {
         {/* Continue banner */}
         <button
           type="button"
-          onClick={() => navigate('/editor/demo-tokyo')}
+          onClick={() => (realMode ? (latestRealId ? navigate(`/editor/${latestRealId}`) : goCreate()) : navigate('/editor/demo-tokyo'))}
+          data-testid="continue-banner"
           className="group mb-7 flex w-full items-center justify-between rounded-2xl border border-weave-teal/30 bg-gradient-to-r from-[#142927] via-weave-panel to-[#1E1B31] p-3.5 text-left transition-colors hover:border-weave-teal/60 cursor-pointer"
         >
           <div className="flex items-center gap-4">
@@ -178,6 +265,15 @@ export function HomePage() {
           </div>
         </div>
 
+        {realMode && draftsError && (
+          <div className="mt-4 flex items-center justify-between rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-200" data-testid="drafts-error">
+            <span>{t('home.draftsLoadFailed')}{draftsError ? `：${draftsError}` : ''}</span>
+            <button type="button" onClick={() => setReloadTick((n) => n + 1)} className="rounded bg-white/10 px-2.5 py-1 font-medium hover:bg-white/20 cursor-pointer">{t('home.retry')}</button>
+          </div>
+        )}
+        {realMode && loadingDrafts ? (
+          <div className="mt-5 rounded-xl border border-dashed border-weave-line py-12 text-center text-xs text-weave-txt3" data-testid="drafts-loading">Loading…</div>
+        ) : (
         <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4">
           {drafts.map((d) => (
             <button
@@ -203,10 +299,18 @@ export function HomePage() {
               </div>
             </button>
           ))}
-          {drafts.length === 0 && (
-            <div className="col-span-full rounded-xl border border-dashed border-weave-line py-12 text-center text-xs text-weave-txt3">{t('home.emptySearch')}</div>
+          {drafts.length === 0 && !draftsError && (
+            <div className="col-span-full rounded-xl border border-dashed border-weave-line py-12 text-center text-xs text-weave-txt3" data-testid="drafts-empty">
+              {realMode && realProjects.length === 0 && !query ? t('home.emptyDrafts') : t('home.emptySearch')}
+              {realMode && realProjects.length === 0 && !query && (
+                <div className="mt-3">
+                  <Button size="sm" variant="default" onClick={() => goCreate()}><Plus size={13} />{t('home.newDraft')}</Button>
+                </div>
+              )}
+            </div>
           )}
         </div>
+        )}
 
         {/* Templates */}
         <div className="mt-10">

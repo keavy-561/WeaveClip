@@ -176,6 +176,8 @@ describe('Codex review regression fixes', () => {
     vi.useFakeTimers();
     vi.stubEnv('VITE_API_MODE', 'real');
     const gen = await import('@/services/generateService');
+    const { timelineService } = await import('@/services/timelineService');
+    vi.spyOn(timelineService, 'save').mockResolvedValue({ version: 2 } as never);
     vi.spyOn(gen.renderService, 'start').mockResolvedValue({ renderId: 99, status: 'pending' });
     vi.spyOn(gen.renderService, 'status').mockResolvedValue({ status: 'failed', progress: 20, error: 'FFmpeg codec error' });
 
@@ -196,6 +198,8 @@ describe('Codex review regression fixes', () => {
     vi.useFakeTimers();
     vi.stubEnv('VITE_API_MODE', 'real');
     const gen = await import('@/services/generateService');
+    const { timelineService } = await import('@/services/timelineService');
+    vi.spyOn(timelineService, 'save').mockResolvedValue({ version: 2 } as never);
     vi.spyOn(gen.renderService, 'start').mockResolvedValue({ renderId: 77, status: 'rendering' });
     vi.spyOn(gen.renderService, 'status').mockResolvedValue({ status: 'completed', progress: 100, downloadUrl: 'https://cdn.example.com/renders/77.mp4' });
     const openSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});

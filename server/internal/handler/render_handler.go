@@ -3,6 +3,8 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -87,8 +89,49 @@ func (h *RenderHandler) Get(c *gin.Context) {
 	if render.DownloadURL != "" {
 		resp["downloadUrl"] = render.DownloadURL
 	}
+	if render.Status == "completed" {
+		resp["downloadPath"] = fmt.Sprintf("/api/renders/%d/download", render.ID)
+	}
 	if render.Error != "" {
 		resp["error"] = render.Error
 	}
 	OK(c, resp)
+}
+
+// Download GET /api/renders/:id/download
+// 服务端从对象存储读取成片流转发给浏览器：避免 Docker 内网 MinIO 域名浏览器不可达、
+// 跨域限制以及预签名链接过期问题，同时复用 JWT 鉴权与属主校验。
+func (h *RenderHandler) Download(c *gin.Context) {
+	id, ok := parseIDParam(c)
+	if !ok {
+		return
+	}
+	render, err := h.renders.GetRender(id, currentUserID(c))
+	if err != nil {
+		NotFound(c, "render not found")
+		return
+	}
+	if render.Status != "completed" {
+		Conflict(c, "render is not completed yet")
+		return
+	}
+	if h.store == nil {
+		InternalError(c, "storage not configured")
+		return
+	}
+	key := fmt.Sprintf("renders/%d.mp4", id)
+	obj, err := h.store.Get(c.Request.Context(), key)
+	if err != nil {
+		NotFound(c, "render file not found in storage")
+		return
+	}
+	defer obj.Close()
+	_, size, _ := h.store.Exists(c.Request.Context(), key)
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"weaveclip-%d.mp4\"", id))
+	if size > 0 {
+		c.Header("Content-Length", fmt.Sprintf("%d", size))
+	}
+	c.Header("Content-Type", "video/mp4")
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, obj)
 }
