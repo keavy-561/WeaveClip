@@ -78,7 +78,7 @@ func (h *RenderHandler) Get(c *gin.Context) {
 	}
 	// 现签下载 URL：落库的 24h 预签名会过期，completed 状态每次 GET 重新签发短时效地址（工单 WO8-20）
 	if render.Status == "completed" && h.store != nil {
-		key := fmt.Sprintf("renders/%d.%s", render.ID, renderExt(render.Format))
+		key := fmt.Sprintf("renders/%d%s", render.ID, renderExt(render.Format))
 		if url, signErr := h.store.PresignGet(c.Request.Context(), key, time.Hour); signErr == nil {
 			render.DownloadURL = url
 		}
