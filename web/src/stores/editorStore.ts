@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { produce } from 'immer';
 import type { Clip, EditingOperation, VideoDSL } from '@/types/timeline';
+import type { Asset } from '@/types/asset';
 import { createDefaultDSL, MOCK_ASSETS } from '@/data/mockProject';
-import { applyOperations, findClipAtPlayhead, snapPosition } from '@/utils/timelineOps';
+import { applyOperations, findClipAtPlayhead, recalcDuration, revertOperations, snapPosition } from '@/utils/timelineOps';
 
 export interface ProposalLine {
   label: string;
@@ -70,6 +71,7 @@ interface EditorState {
   updateSelectedClipTransient: (patch: Partial<Clip>) => void;
   changeMusic: (assetId: string) => void;
   addLocalAssets: (assets: typeof MOCK_ASSETS) => void;
+  updateAsset: (assetId: string, patch: Partial<Asset>) => void;
   addStickerOverlay: (assetId: string) => void;
   addAssetToTimeline: (assetId: string, trackId?: string) => void;
   addCaptionAtPlayhead: (text: string) => void;
@@ -84,6 +86,15 @@ interface EditorState {
 }
 
 const LIMIT = 60;
+
+/** 检查器片段补丁：当修改 speed 而未显式指定 duration 时，按旧/新倍速比同步缩放时间轴时长 */
+function applyClipPatch(clip: Clip, patch: Partial<Clip>): void {
+  if (patch.speed !== undefined && patch.speed > 0 && patch.duration === undefined) {
+    const factor = (clip.speed || 1) / patch.speed;
+    clip.duration = Number(Math.max(0.3, clip.duration * factor).toFixed(3));
+  }
+  Object.assign(clip, patch);
+}
 
 export const useEditorStore = create<EditorState>((set, get) => {
   const pushSnapshot = (label: string) => {
@@ -184,7 +195,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set((st) => ({ dsl: next, version: st.version + 1, selectedClipId: null }));
     },
 
-    beginClipEdit: () => set({ txSnapshot: get().dsl }),
+    // 事务未结束时保留最初快照，保证整次滑杆拖动只产生一条“回到拖动前”的撤销记录
+    beginClipEdit: () => set((s) => (s.txSnapshot ? s : { txSnapshot: s.dsl })),
 
     moveClipTransient: (clipId, start) => {
       const s = get();
@@ -204,13 +216,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
           for (const track of draft.tracks) {
             const clip = track.clips.find((c) => c.id === clipId);
             if (!clip) continue;
-            const dur = Math.max(0.5, Math.min(clip.sourceDuration || 60, newDuration));
+            const speed = clip.speed || 1;
+            // 时长是时间轴秒数，源素材区间换算成时间轴时长需除以倍速
+            const remainingSource = Math.max(0.5, (clip.sourceDuration ?? 60) - (clip.sourceStart ?? 0));
+            const maxTimelineDur = Math.max(0.5, remainingSource / speed);
+            const dur = Math.max(0.5, Math.min(maxTimelineDur, newDuration));
             if (side === 'left') {
               const delta = clip.duration - dur;
-              clip.sourceStart = Math.max(0, (clip.sourceStart ?? 0) + delta);
-              clip.start = Math.max(0, clip.start + delta);
+              clip.sourceStart = Math.max(0, Number(((clip.sourceStart ?? 0) + delta * speed).toFixed(3)));
+              clip.start = Math.max(0, Number((clip.start + delta).toFixed(3)));
             }
             clip.duration = Number(dur.toFixed(3));
+            recalcDuration(draft);
           }
         }),
       }));
@@ -243,7 +260,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         dsl: produce(st.dsl, (draft) => {
           for (const track of draft.tracks) {
             const clip = track.clips.find((c) => c.id === st.selectedClipId);
-            if (clip) Object.assign(clip, patch);
+            if (clip) {
+              applyClipPatch(clip, patch);
+              recalcDuration(draft);
+            }
           }
         }),
         version: st.version + 1,
@@ -259,7 +279,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         dsl: produce(s.dsl, (draft) => {
           for (const track of draft.tracks) {
             const clip = track.clips.find((c) => c.id === s.selectedClipId);
-            if (clip) Object.assign(clip, patch);
+            if (clip) {
+              applyClipPatch(clip, patch);
+              recalcDuration(draft);
+            }
           }
         }),
       });
@@ -274,6 +297,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
     addLocalAssets: (assets) => set((s) => ({ assets: [...assets, ...s.assets] })),
 
+    updateAsset: (assetId, patch) =>
+      set((s) => ({
+        assets: s.assets.map((a) => (a.id === assetId ? { ...a, ...patch } : a)),
+      })),
+
     addStickerOverlay: (assetId) => {
       const s = get();
       pushSnapshot('添加贴纸角标');
@@ -286,9 +314,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
     addAssetToTimeline: (assetId, trackId) => {
       const s = get();
       pushSnapshot('添加素材');
-      const track = s.dsl.tracks.find((t) => t.id === trackId) || s.dsl.tracks.find((t) => t.type === 'video');
-      const start = track && track.clips.length ? Math.max(...track.clips.map((c) => c.start + c.duration)) : 0;
       const asset = s.assets.find((a) => a.id === assetId);
+      const defaultType = asset?.type === 'audio' ? 'audio' : 'video';
+      const track =
+        (trackId ? s.dsl.tracks.find((t) => t.id === trackId) : undefined) ||
+        s.dsl.tracks.find((t) => t.type === defaultType) ||
+        s.dsl.tracks.find((t) => t.type === 'video');
+      const start = track && track.clips.length ? Math.max(...track.clips.map((c) => c.start + c.duration)) : 0;
       const next = applyOperations(s.dsl, [
         { operation: 'add_clip', trackId: track?.id || 'v1-main', assetId, start, duration: Math.min(6, asset?.duration || 5) },
       ]);
@@ -320,9 +352,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const s = get();
       const p = s.proposals[proposalId];
       if (!p || s.proposalStatus[proposalId] === 'applied') return;
-      appliedSnapshots[proposalId] = s.dsl;
-      pushSnapshot(p.title);
       const next = applyOperations(s.dsl, p.operations);
+      appliedSnapshots[proposalId] = { before: s.dsl, after: next, proposal: p };
+      pushSnapshot(p.title);
       set((st) => ({
         dsl: next,
         version: st.version + 1,
@@ -332,14 +364,34 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
 
     undoProposal: (proposalId) => {
-      const snapshot = appliedSnapshots[proposalId];
-      if (!snapshot) return;
-      set((s) => ({
-        dsl: snapshot,
-        version: s.version + 1,
-        proposalStatus: { ...s.proposalStatus, [proposalId]: 'pending' },
-        proposalPreviewId: null,
-      }));
+      const entry = appliedSnapshots[proposalId];
+      if (!entry) return;
+      const s = get();
+      if (s.dsl === entry.after) {
+        // 修改单仍是最近一次编辑：走标准撤销栈，历史栈与 redo 保持一致
+        const prev = s.past.length > 0 ? s.past[s.past.length - 1] : entry.before;
+        set((st) => ({
+          dsl: prev,
+          past: st.past.slice(0, -1),
+          future: [st.dsl, ...st.future],
+          version: st.version + 1,
+          proposalStatus: { ...st.proposalStatus, [proposalId]: 'pending' },
+          proposalPreviewId: null,
+          lastEditLabel: '撤销修改单',
+        }));
+      } else {
+        // 修改单之后又有其它编辑：只回退该修改单影响的对象，保留后续编辑，并把这次回退也记入历史栈
+        const reverted = revertOperations(s.dsl, entry.before, entry.proposal.operations);
+        set((st) => ({
+          dsl: reverted,
+          past: [...st.past.slice(-(LIMIT - 1)), st.dsl],
+          future: [],
+          version: st.version + 1,
+          proposalStatus: { ...st.proposalStatus, [proposalId]: 'pending' },
+          proposalPreviewId: null,
+          lastEditLabel: '撤销修改单（保留后续编辑）',
+        }));
+      }
       delete appliedSnapshots[proposalId];
     },
 
@@ -358,7 +410,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   };
 });
 
-const appliedSnapshots: Record<string, VideoDSL> = {};
+const appliedSnapshots: Record<string, { before: VideoDSL; after: VideoDSL; proposal: ProposalCardData }> = {};
 const baseProposalPreview = new Map<string, { baseDsl: VideoDSL; previewDsl: VideoDSL }>();
 
 /** 计算当前时间轴（含正在预览的 AI 修改单临时覆盖） */

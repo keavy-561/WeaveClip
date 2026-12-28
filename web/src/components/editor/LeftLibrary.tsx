@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
 import { sendPromptToAi } from '@/lib/events';
+import { probeVideoThumbnail } from '@/utils/mediaImport';
 
 export function LeftLibrary() {
   const { t } = useAppTranslation();
@@ -25,6 +26,7 @@ export function LeftLibrary() {
   const addCaptionAtPlayhead = useEditorStore((s) => s.addCaptionAtPlayhead);
   const addStickerOverlay = useEditorStore((s) => s.addStickerOverlay);
   const updateSelectedClip = useEditorStore((s) => s.updateSelectedClip);
+  const updateAsset = useEditorStore((s) => s.updateAsset);
   const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
   const brandColor = useEditorStore((s) => s.brandColor);
 
@@ -34,6 +36,8 @@ export function LeftLibrary() {
   const [fxToast, setFxToast] = useState<string | null>(null);
   const [denoise, setDenoise] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
+  const audioAssets = assets.filter((a) => a.type === 'audio');
 
   const tools: Array<{ id: LeftTool; label: string; icon: typeof Clapperboard }> = [
     { id: 'media', label: t('editor.tool.media'), icon: Clapperboard },
@@ -67,9 +71,11 @@ export function LeftLibrary() {
 
   const handleFiles = (files: FileList | null) => {
     if (!files?.length) return;
-    const added: Asset[] = Array.from(files).map((file, i) => {
+    const list = Array.from(files);
+    const pairs = list.map((file, i) => {
       const type: Asset['type'] = file.type.startsWith('audio') ? 'audio' : file.type.startsWith('image') ? 'image' : 'video';
-      return {
+      const objectUrl = URL.createObjectURL(file);
+      const asset: Asset = {
         id: `local-${Date.now()}-${i}`,
         projectId: 'local',
         type,
@@ -77,20 +83,36 @@ export function LeftLibrary() {
         fileName: file.name,
         fileSize: file.size,
         duration: type === 'audio' ? 30 : 8,
-        width: 1920,
-        height: 1080,
-        thumbnailUrl: type !== 'audio' ? URL.createObjectURL(file) : null,
-        fps: 30,
-        codec: 'H.264',
-        playbackUrl: URL.createObjectURL(file),
+        width: type === 'audio' ? null : 1920,
+        height: type === 'audio' ? null : 1080,
+        thumbnailUrl: type === 'image' ? objectUrl : null,
+        fps: type === 'video' ? 30 : null,
+        codec: type === 'audio' ? 'AAC' : 'H.264',
+        playbackUrl: objectUrl,
         transcript: null,
         metadata: { tags: ['本地导入'] },
         analysis: null,
         createdAt: new Date().toISOString(),
       };
+      return { file, asset };
     });
-    addLocalAssets(added);
-    flash(`${added.length} ${t('editor.imported')}`);
+    addLocalAssets(pairs.map((p) => p.asset));
+    flash(`${pairs.length} ${t('editor.imported')}`);
+
+    // 视频不能直接把 Blob URL 塞进 <img>，异步抽帧生成封面缩略图并回填真实时长/尺寸
+    for (const { file, asset } of pairs) {
+      if (asset.type !== 'video') continue;
+      void probeVideoThumbnail(file).then((meta) => {
+        const patch: Partial<Asset> = {};
+        if (meta.thumbnailUrl) patch.thumbnailUrl = meta.thumbnailUrl;
+        if (meta.duration !== null) patch.duration = meta.duration;
+        if (meta.width !== null) patch.width = meta.width;
+        if (meta.height !== null) patch.height = meta.height;
+        if (Object.keys(patch).length > 0) updateAsset(asset.id, patch);
+      });
+    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (audioInputRef.current) audioInputRef.current.value = '';
   };
 
   return (
@@ -217,24 +239,49 @@ export function LeftLibrary() {
 
         {activeTool === 'audio' && (
           <div className="weave-scroll flex-1 space-y-3 overflow-y-auto p-3">
-            <h3 className="text-[13px] font-semibold">{t('editor.audioPanelTitle')}</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-[13px] font-semibold">{t('editor.audioPanelTitle')}</h3>
+              <Button size="sm" variant="outline" onClick={() => audioInputRef.current?.click()} data-testid="import-audio-btn">
+                <Upload size={12} /> {t('editor.importAudio')}
+              </Button>
+            </div>
+            <input
+              ref={audioInputRef}
+              type="file"
+              multiple
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => handleFiles(e.target.files)}
+            />
             <p className="text-[11px] text-weave-txt3">{t('editor.audioPanelDesc')}</p>
-            {[
-              { id: 'bgm-1', label: t('editor.bgm1'), color: 'bg-weave-teal' },
-              { id: 'bgm-2', label: t('editor.bgm2'), color: 'bg-weave-ai' },
-            ].map((m, idx) => (
-              <div key={m.id} className="rounded-xl border border-weave-line bg-weave-elev p-3">
-                <div className="flex items-center justify-between text-xs font-medium text-weave-txt">
-                  <span>{m.label}</span>
-                  <Button size="sm" variant={idx === 0 ? 'default' : 'outline'} onClick={() => changeMusic(m.id)}>{t('editor.applyMusic')}</Button>
+            {audioAssets.map((m, idx) => {
+              const isBuiltin = m.id === 'bgm-1' || m.id === 'bgm-2';
+              const label = m.id === 'bgm-1' ? t('editor.bgm1') : m.id === 'bgm-2' ? t('editor.bgm2') : m.fileName;
+              const color = idx % 2 === 0 ? 'bg-weave-teal' : 'bg-weave-ai';
+              return (
+                <div key={m.id} className="rounded-xl border border-weave-line bg-weave-elev p-3" data-testid={`audio-card-${m.id}`}>
+                  <div className="flex items-center justify-between gap-2 text-xs font-medium text-weave-txt">
+                    <span className="truncate" title={label}>{label}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {!isBuiltin && (
+                        <Button size="sm" variant="outline" onClick={() => { addAssetToTimeline(m.id); flash(t('editor.audioAdded')); }}>
+                          <Plus size={12} /> {t('editor.addToTrack')}
+                        </Button>
+                      )}
+                      <Button size="sm" variant={idx === 0 ? 'default' : 'outline'} onClick={() => changeMusic(m.id)}>{t('editor.applyMusic')}</Button>
+                    </div>
+                  </div>
+                  {m.playbackUrl && (
+                    <audio controls preload="metadata" src={m.playbackUrl} className="mt-2 h-7 w-full" data-testid={`audio-player-${m.id}`} />
+                  )}
+                  <div className="mt-2.5 flex h-8 items-end gap-[2px]">
+                    {Array.from({ length: 36 }).map((_, i) => (
+                      <span key={i} className={cn('w-1.5 rounded-t opacity-70', color)} style={{ height: `${20 + ((i * 37 + idx * 19) % 75)}%` }} />
+                    ))}
+                  </div>
                 </div>
-                <div className="mt-2.5 flex h-8 items-end gap-[2px]">
-                  {Array.from({ length: 36 }).map((_, i) => (
-                    <span key={i} className={cn('w-1.5 rounded-t opacity-70', m.color)} style={{ height: `${20 + ((i * 37 + idx * 19) % 75)}%` }} />
-                  ))}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

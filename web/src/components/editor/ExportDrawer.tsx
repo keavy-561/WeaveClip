@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Film, CheckCircle2, Download, Loader2 } from 'lucide-react';
+import { X, Film, CheckCircle2, Download, Loader2, AlertCircle } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { useEditorStore } from '@/stores/editorStore';
 import { renderService } from '@/services/generateService';
@@ -18,41 +18,70 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const [fps, setFps] = useState(30);
   const [quality, setQuality] = useState<'high' | 'mid'>('high');
   const [progress, setProgress] = useState(0);
-  const [state, setState] = useState<'idle' | 'running' | 'done'>('idle');
+  const [state, setState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setProgress(0);
       setState('idle');
+      setDownloadUrl(null);
+      setErrorMsg(null);
     }
   }, [open]);
 
   useEffect(() => {
     if (state !== 'running') return;
     if (isRealApiMode()) {
-      let timer: ReturnType<typeof setInterval>;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      let cancelled = false;
+      const unwrap = (raw: unknown): Record<string, unknown> => {
+        const obj = (raw ?? {}) as Record<string, unknown>;
+        if (obj.data && typeof obj.data === 'object') return obj.data as Record<string, unknown>;
+        return obj;
+      };
+      const fail = (msg?: unknown) => {
+        if (cancelled) return;
+        if (timer) clearInterval(timer);
+        setErrorMsg(typeof msg === 'string' && msg ? msg : t('editor.export.failed'));
+        setState('error');
+      };
       renderService
         .start(projectId, { format, resolution, fps })
         .then((res: unknown) => {
-          const r = res as { renderId?: string; id?: string };
-          const renderId = r?.renderId || r?.id || '';
+          if (cancelled) return;
+          const r = unwrap(res);
+          const renderId = String(r.renderId ?? r.id ?? '');
+          if (!renderId) {
+            fail();
+            return;
+          }
           timer = setInterval(async () => {
             try {
-              const st = (await renderService.status(renderId)) as { progress?: number; status?: string };
-              const p = Math.round((st.progress || 0) * (st.progress && st.progress <= 1 ? 100 : 1));
-              setProgress(Math.min(100, p || 50));
-              if (st.status === 'completed' || st.status === 'succeeded') {
+              const st = unwrap(await renderService.status(renderId));
+              const rawProg = Number(st.progress ?? 0);
+              const pct = Math.round(rawProg > 0 && rawProg <= 1 ? rawProg * 100 : rawProg);
+              setProgress(Math.max(0, Math.min(100, pct)));
+              const status = String(st.status || '').toLowerCase();
+              if (status === 'completed' || status === 'succeeded') {
                 setProgress(100);
+                setDownloadUrl(typeof st.downloadUrl === 'string' && st.downloadUrl ? st.downloadUrl : null);
                 setState('done');
-                clearInterval(timer);
+                if (timer) clearInterval(timer);
+              } else if (status === 'failed' || status === 'error') {
+                fail(st.error);
               }
-            } catch {
-              clearInterval(timer);
+            } catch (err) {
+              fail(err instanceof Error ? err.message : undefined);
             }
           }, 1200);
         })
-        .catch(() => setState('idle'));
-      return () => clearInterval(timer);
+        .catch((err: unknown) => fail(err instanceof Error ? err.message : undefined));
+      return () => {
+        cancelled = true;
+        if (timer) clearInterval(timer);
+      };
     }
     const timer = setInterval(() => {
       setProgress((prev) => {
@@ -66,14 +95,20 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       });
     }, 110);
     return () => clearInterval(timer);
-  }, [state, format, resolution, fps, projectId]);
+  }, [state, format, resolution, fps, projectId, t]);
 
   if (!open) return null;
 
-  const handleDownloadFrame = () => {
+  const handleDownload = () => {
     const link = document.createElement('a');
-    link.href = '/samples/tokyo-night.jpg';
-    link.download = `WeaveClip-${projectId}-preview.jpg`;
+    if (downloadUrl) {
+      link.href = downloadUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+    } else {
+      link.href = '/samples/tokyo-night.jpg';
+      link.download = `WeaveClip-${projectId}-preview.jpg`;
+    }
     link.click();
   };
 
@@ -157,28 +192,30 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           </div>
 
           {state !== 'idle' && (
-            <div className="rounded-xl border border-weave-teal/30 bg-weave-teal/8 p-3.5">
+            <div className={cn('rounded-xl border p-3.5', state === 'error' ? 'border-red-500/40 bg-red-500/10' : 'border-weave-teal/30 bg-weave-teal/8')} data-testid="export-status-box">
               <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 text-weave-teal">
-                  {state === 'done' ? <CheckCircle2 size={14} /> : <Loader2 size={14} className="animate-spin" />}
-                  {state === 'done' ? t('editor.export.done') : t('editor.export.exporting')}
+                <span className={cn('flex items-center gap-1.5', state === 'error' ? 'text-red-300' : 'text-weave-teal')}>
+                  {state === 'error' ? <AlertCircle size={14} /> : state === 'done' ? <CheckCircle2 size={14} /> : <Loader2 size={14} className="animate-spin" />}
+                  {state === 'error' ? errorMsg || t('editor.export.failed') : state === 'done' ? t('editor.export.done') : t('editor.export.exporting')}
                 </span>
-                <span className="font-mono font-semibold text-weave-txt">{progress}%</span>
+                {state !== 'error' && <span className="font-mono font-semibold text-weave-txt">{progress}%</span>}
               </div>
-              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/40">
-                <div className="h-full rounded-full bg-weave-teal transition-all" style={{ width: `${progress}%` }} />
-              </div>
+              {state !== 'error' && (
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/40">
+                  <div className="h-full rounded-full bg-weave-teal transition-all" style={{ width: `${progress}%` }} />
+                </div>
+              )}
             </div>
           )}
 
-          <p className="text-[11px] leading-relaxed text-weave-txt3">{t('editor.export.mockNotice')}</p>
+          <p className="text-[11px] leading-relaxed text-weave-txt3">{isRealApiMode() ? t('editor.export.realNotice') : t('editor.export.mockNotice')}</p>
         </div>
 
         <div className="space-y-2 border-t border-weave-line p-5">
           {state === 'done' ? (
-            <Button variant="default" className="w-full h-10" onClick={handleDownloadFrame}>
+            <Button variant="default" className="w-full h-10" onClick={handleDownload} data-testid="export-download-btn">
               <Download size={15} />
-              {t('editor.export.download')}
+              {downloadUrl ? t('editor.export.downloadVideo') : t('editor.export.download')}
             </Button>
           ) : (
             <Button variant="default" className="w-full h-10 text-sm" disabled={state === 'running'} onClick={() => setState('running')}>

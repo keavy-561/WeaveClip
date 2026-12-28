@@ -46,7 +46,7 @@ export function applyOperations(dsl: VideoDSL, operations: EditingOperation[]): 
           const maxDur = found.clip.sourceDuration ?? op.end - op.start;
           const newDur = Math.min(maxDur, Math.max(0.3, op.end - op.start));
           const delta = found.clip.duration - newDur;
-          found.clip.sourceStart = (found.clip.sourceStart ?? 0) + delta / (found.clip.speed || 1);
+          found.clip.sourceStart = (found.clip.sourceStart ?? 0) + delta * (found.clip.speed || 1);
           found.clip.duration = Number(newDur.toFixed(3));
         }
         break;
@@ -150,6 +150,91 @@ export function applyOperations(dsl: VideoDSL, operations: EditingOperation[]): 
         break;
       }
     }
+  }
+  recalcDuration(out);
+  return out;
+}
+
+/**
+ * 回退一份已应用的修改单，但尽量保留其之后发生的其它剪辑。
+ * 若 proposal 之后没有任何编辑，调用方应直接走标准撤销栈；
+ * 这里用于“修改单之后又手动改过别的片段”时，只撤销该修改单影响的对象。
+ */
+export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, operations: EditingOperation[]): VideoDSL {
+  const out = clone(currentDsl);
+
+  const restoreClipById = (clipId: string) => {
+    const before = findClip(beforeDsl.tracks, clipId);
+    const now = findClip(out.tracks, clipId);
+    if (before && now) {
+      const idx = now.track.clips.findIndex((c) => c.id === clipId);
+      now.track.clips[idx] = clone(before.clip);
+    } else if (before && !now) {
+      const targetTrack = out.tracks.find((t) => t.id === before.track.id) || out.tracks.find((t) => t.type === before.track.type);
+      targetTrack?.clips.push(clone(before.clip));
+    }
+  };
+
+  const removeAddedClips = (predicate: (c: Clip) => boolean, trackId?: string) => {
+    const beforeIds = new Set(beforeDsl.tracks.flatMap((t) => t.clips.map((c) => c.id)));
+    for (const tr of out.tracks) {
+      if (trackId && tr.id !== trackId) continue;
+      tr.clips = tr.clips.filter((c) => beforeIds.has(c.id) || !predicate(c));
+    }
+  };
+
+  for (const op of [...operations].reverse()) {
+    switch (op.operation) {
+      case 'trim':
+      case 'replace':
+      case 'change_speed':
+      case 'change_volume':
+        restoreClipById(op.clipId);
+        break;
+      case 'delete':
+      case 'split':
+        // split 产生的右侧新片段不在 beforeDsl 中：删掉非 before 片段并还原原片段
+        if (op.operation === 'split') {
+          const beforeTrack = beforeDsl.tracks.find((t) => t.clips.some((c) => c.id === op.clipId));
+          removeAddedClips(() => true, beforeTrack?.id);
+        }
+        restoreClipById(op.clipId);
+        break;
+      case 'reorder': {
+        for (const beforeTrack of beforeDsl.tracks) {
+          const nowTrack = out.tracks.find((t) => t.id === beforeTrack.id);
+          if (!nowTrack) continue;
+          const beforeOrder = new Map(beforeTrack.clips.map((c, i) => [c.id, i]));
+          nowTrack.clips.sort((a, b) => (beforeOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (beforeOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+        }
+        break;
+      }
+      case 'add_clip':
+        removeAddedClips((c) => c.assetId === op.assetId && Math.abs(c.start - op.start) < 0.5);
+        break;
+      case 'add_caption':
+        removeAddedClips((c) => c.text === op.text);
+        break;
+      case 'change_music': {
+        const beforeAudio = beforeDsl.tracks.find((t) => t.type === 'audio');
+        const nowAudio = out.tracks.find((t) => t.type === 'audio');
+        if (beforeAudio && nowAudio && beforeAudio.clips[0]) {
+          nowAudio.clips[0] = clone(beforeAudio.clips[0]);
+        }
+        break;
+      }
+      case 'batch':
+        out.tracks = revertOperations({ ...out, tracks: out.tracks }, { ...beforeDsl, tracks: beforeDsl.tracks }, op.operations).tracks;
+        break;
+    }
+  }
+
+  // 主轨因删除被压实过时，恢复其片段顺序与紧凑排布
+  for (const beforeTrack of beforeDsl.tracks) {
+    const nowTrack = out.tracks.find((t) => t.id === beforeTrack.id);
+    if (!nowTrack || beforeTrack.id !== 'v1-main') continue;
+    const hadDelete = operations.some((o) => o.operation === 'delete');
+    if (hadDelete) compactTrack(nowTrack);
   }
   recalcDuration(out);
   return out;

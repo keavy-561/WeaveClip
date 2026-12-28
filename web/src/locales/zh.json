@@ -224,9 +224,12 @@
       "duration": "成片时长",
       "start": "开始导出",
       "exporting": "正在渲染导出…",
-      "done": "导出任务已完成（演示）",
+      "done": "导出任务已完成",
       "mockNotice": "Mock 模式下模拟完整导出进度；连接真实后端后走 FFmpeg 渲染队列与 WebSocket 实时进度。",
-      "download": "下载演示预览图"
+      "download": "下载演示预览图",
+      "failed": "渲染任务失败，请重试",
+      "realNotice": "真实模式：任务已提交后端 FFmpeg 渲染队列，完成后可直接下载成片。",
+      "downloadVideo": "下载成片视频"
     },
     "brand": {
       "title": "品牌库",
@@ -234,7 +237,9 @@
       "primary": "品牌主色",
       "apply": "应用品牌色",
       "presets": "推荐品牌色板"
-    }
+    },
+    "importAudio": "导入音频",
+    "audioAdded": "已添加到配乐轨"
   },
   "login": {
     "title": "登录织影 WeaveClip",

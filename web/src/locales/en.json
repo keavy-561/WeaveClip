@@ -224,9 +224,12 @@
       "duration": "Duration",
       "start": "Start Export",
       "exporting": "Rendering…",
-      "done": "Export finished (demo)",
+      "done": "Export completed",
       "mockNotice": "Mock mode simulates the render progress. In real mode, FFmpeg jobs report progress over WebSocket.",
-      "download": "Save preview frame"
+      "download": "Save preview frame",
+      "failed": "Render failed. Please try again.",
+      "realNotice": "Real mode: submitted to the backend FFmpeg render queue. Download is available once completed.",
+      "downloadVideo": "Download video"
     },
     "brand": {
       "title": "Brand Kit",
@@ -234,7 +237,9 @@
       "primary": "Primary brand color",
       "apply": "Apply brand color",
       "presets": "Curated palettes"
-    }
+    },
+    "importAudio": "Import audio",
+    "audioAdded": "Added to music track"
   },
   "login": {
     "title": "Sign in to WeaveClip",
