@@ -7,7 +7,8 @@ import { TopNav } from '@/components/TopNav';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { cn } from '@/lib/utils';
+import { cn, isRealApiMode } from '@/lib/utils';
+import { createProjectFromBrief } from '@/services/realWorkflow';
 
 const SCENES = [
   { key: 1, img: 'tokyo-night.jpg', range: '00:00 – 00:05', titleKey: 'create.scene1' },
@@ -32,7 +33,10 @@ export function CreatePage() {
   const [planning, setPlanning] = useState(false);
   const [generated, setGenerated] = useState(true);
   const [extraCount, setExtraCount] = useState(0);
-  const [importCount, setImportCount] = useState(16);
+  const [importCount, setImportCount] = useState(() => (isRealApiMode() ? 0 : 16));
+  const [localFiles, setLocalFiles] = useState<File[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const runOutline = () => {
@@ -44,9 +48,35 @@ export function CreatePage() {
     }, 650);
   };
 
-  const enterEditor = () => {
+  const enterEditor = async () => {
     setAspectRatio(ratio);
-    navigate('/editor/demo-tokyo');
+    if (!isRealApiMode()) {
+      navigate('/editor/demo-tokyo');
+      return;
+    }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const durationSec = [15, 30, 45][duration] || 30;
+      const styleLabel = [t('create.style1'), t('create.style2'), t('create.style3'), t('create.style4')][style] || 'cinematic';
+      const fullPrompt = extra ? `${prompt} (${extra})` : prompt;
+      const { projectId, warning } = await createProjectFromBrief({
+        prompt: fullPrompt,
+        styleLabel,
+        ratio,
+        durationSec,
+        files: localFiles,
+      });
+      if (warning) {
+        // 项目已建好：把提示带到编辑器（存 sessionStorage，刷新后可重看一次由用户忽略）
+        try { sessionStorage.setItem(`weaveclip-notice-${projectId}`, warning); } catch { /* ignore */ }
+      }
+      navigate(`/editor/${projectId}`);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : t('create.createError'));
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -154,7 +184,7 @@ export function CreatePage() {
                 <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>
                   <Upload size={13} />{t('create.importAssets')}
                 </Button>
-                <input ref={fileRef} type="file" multiple accept="video/*,image/*,audio/*" className="hidden" onChange={(e) => { if (e.target.files) setImportCount((c) => c + e.target.files!.length); }} />
+                <input ref={fileRef} type="file" multiple accept="video/*,image/*,audio/*" className="hidden" onChange={(e) => { if (e.target.files) { const fs = Array.from(e.target.files); setLocalFiles((prev) => [...prev, ...fs]); setImportCount((c) => c + fs.length); } }} />
               </div>
               <div className="grid grid-cols-6 gap-1.5">
                 {['tokyo-night.jpg', 'shibuya.jpg', 'ramen.jpg', 'tower.jpg', 'night-alley.jpg', 'fuji.jpg'].map((img) => (
@@ -229,9 +259,15 @@ export function CreatePage() {
             )}
 
             <div className="mt-6 border-t border-weave-line pt-4">
-              <Button variant="default" size="lg" className="w-full text-sm" onClick={enterEditor} data-testid="enter-editor-btn">
-                {t('create.openInEditor')}
-                <ArrowRight size={16} />
+              {createError && (
+                <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300" data-testid="create-error">
+                  {createError}
+                </div>
+              )}
+              <Button variant="default" size="lg" className="w-full text-sm" onClick={enterEditor} disabled={creating} data-testid="enter-editor-btn">
+                {creating ? <Loader2 size={16} className="animate-spin" /> : null}
+                {creating ? t('create.creatingProject') : t('create.openInEditor')}
+                {!creating && <ArrowRight size={16} />}
               </Button>
               <p className="mt-2.5 text-center text-[11px] text-weave-txt3">{t('editor.proposal.footnote')}</p>
             </div>

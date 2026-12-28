@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
-import { cn } from '@/lib/utils';
+import { cn, isRealApiMode } from '@/lib/utils';
+import { uploadProjectFiles } from '@/services/realWorkflow';
 import { sendPromptToAi } from '@/lib/events';
 import { probeVideoThumbnail } from '@/utils/mediaImport';
 
@@ -21,6 +22,7 @@ export function LeftLibrary() {
   const setActiveLeftTool = useEditorStore((s) => s.setActiveLeftTool);
   const assets = useEditorStore((s) => s.assets);
   const addLocalAssets = useEditorStore((s) => s.addLocalAssets);
+  const currentProjectId = useEditorStore((s) => s.projectId);
   const addAssetToTimeline = useEditorStore((s) => s.addAssetToTimeline);
   const changeMusic = useEditorStore((s) => s.changeMusic);
   const addCaptionAtPlayhead = useEditorStore((s) => s.addCaptionAtPlayhead);
@@ -73,6 +75,22 @@ export function LeftLibrary() {
 
   const handleFiles = (files: FileList | null) => {
     if (!files?.length) return;
+    if (isRealApiMode() && /^\d+$/.test(currentProjectId)) {
+      // 真实模式：上传到当前后端项目（预签名直传 + confirm）
+      const list = Array.from(files);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (audioInputRef.current) audioInputRef.current.value = '';
+      flash(t('editor.uploadingAssets'));
+      void uploadProjectFiles(currentProjectId, list)
+        .then((uploaded) => {
+          addLocalAssets(uploaded);
+          flash(`${uploaded.length} ${t('editor.imported')}`);
+        })
+        .catch((err: unknown) => {
+          flash(err instanceof Error ? err.message : t('create.createError'));
+        });
+      return;
+    }
     const list = Array.from(files);
     const pairs = list.map((file, i) => {
       const type: Asset['type'] = file.type.startsWith('audio') ? 'audio' : file.type.startsWith('image') ? 'image' : 'video';

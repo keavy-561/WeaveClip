@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Undo2, Redo2, Magnet, Palette, Download, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Undo2, Redo2, Magnet, Palette, Download, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { useEditorStore } from '@/stores/editorStore';
@@ -13,11 +13,19 @@ import { TimelinePanel } from '@/components/timeline/TimelinePanel';
 import { WeaveAssistant } from '@/components/assistant/WeaveAssistant';
 import { BrandMark } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
+import { isRealApiMode } from '@/lib/utils';
+import { loadEditorProject, saveEditorTimeline } from '@/services/realWorkflow';
 
 export function EditorPage() {
   const { t } = useAppTranslation();
   const { projectId = 'demo-tokyo' } = useParams<{ projectId?: string }>();
   const [brandOpen, setBrandOpen] = useState(false);
+  const [loadingProject, setLoadingProject] = useState(isRealApiMode());
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
+  const savedVersionRef = useRef<number>(useEditorStore.getState().version);
+  const dslVersion = useEditorStore((s) => s.version);
 
   const projectTitle = useEditorStore((s) => s.projectTitle);
   const setProjectTitle = useEditorStore((s) => s.setProjectTitle);
@@ -29,6 +37,63 @@ export function EditorPage() {
   const setMagnetEnabled = useEditorStore((s) => s.setMagnetEnabled);
   const setExportOpen = useEditorStore((s) => s.setExportOpen);
   const brandColor = useEditorStore((s) => s.brandColor);
+
+  // 真实模式：按路由 projectId 加载后端项目/时间线/素材
+  useEffect(() => {
+    if (!isRealApiMode()) return;
+    let cancelled = false;
+    setLoadingProject(true);
+    setLoadError(null);
+    try {
+      const n = sessionStorage.getItem(`weaveclip-notice-${projectId}`);
+      if (n) {
+        setNotice(n);
+        sessionStorage.removeItem(`weaveclip-notice-${projectId}`);
+      }
+    } catch { /* ignore */ }
+
+    loadEditorProject(projectId)
+      .then(() => {
+        if (cancelled) return;
+        savedVersionRef.current = useEditorStore.getState().version;
+        setSaveState('saved');
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : t('editor.loadFailed'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProject(false);
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  const saveNow = useCallback(async () => {
+    if (!isRealApiMode() || loadingProject) return;
+    const v = useEditorStore.getState().version;
+    const currentDsl = useEditorStore.getState().dsl;
+    setSaveState('saving');
+    try {
+      await saveEditorTimeline(projectId, currentDsl, 'Editor save');
+      savedVersionRef.current = v;
+      setSaveState(useEditorStore.getState().version === v ? 'saved' : 'dirty');
+    } catch {
+      setSaveState('error');
+    }
+  }, [projectId, loadingProject]);
+
+  // 防抖自动保存（1.5s）：本地编辑或应用修改单产生的新 version 落库为后端新版本
+  useEffect(() => {
+    if (!isRealApiMode() || loadingProject) return;
+    if (dslVersion === savedVersionRef.current) {
+      if (saveState !== 'saving') setSaveState('saved');
+      return;
+    }
+    setSaveState('dirty');
+    const timer = setTimeout(() => { void saveNow(); }, 1500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dslVersion, loadingProject, saveNow]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -51,11 +116,14 @@ export function EditorPage() {
       } else if (mod && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         useEditorStore.getState().splitAtPlayhead();
+      } else if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void saveNow();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [saveNow]);
 
   return (
     <div
@@ -77,10 +145,27 @@ export function EditorPage() {
               aria-label="project title"
               className="w-48 rounded bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-weave-txt hover:bg-weave-elev focus:bg-weave-elev focus:outline-none"
             />
-            <span className="hidden items-center gap-1 text-[11px] text-weave-txt3 sm:flex">
-              <CheckCircle2 size={12} className="text-weave-teal" />
-              {t('editor.saved')}
-            </span>
+            {isRealApiMode() ? (
+              <button
+                type="button"
+                onClick={() => void saveNow()}
+                className="hidden items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-weave-txt3 hover:bg-weave-elev sm:flex cursor-pointer"
+                data-testid="save-status"
+                title={t('editor.saveNow')}
+              >
+                {saveState === 'saving' ? <Loader2 size={12} className="animate-spin text-weave-teal" /> :
+                  saveState === 'error' ? <AlertCircle size={12} className="text-red-400" /> :
+                  <CheckCircle2 size={12} className={saveState === 'saved' ? 'text-weave-teal' : 'text-amber-400'} />}
+                {saveState === 'saving' ? t('editor.saving') :
+                  saveState === 'error' ? t('editor.saveFailed') :
+                  saveState === 'dirty' ? t('editor.unsaved') : t('editor.saved')}
+              </button>
+            ) : (
+              <span className="hidden items-center gap-1 text-[11px] text-weave-txt3 sm:flex">
+                <CheckCircle2 size={12} className="text-weave-teal" />
+                {t('editor.saved')}
+              </span>
+            )}
           </div>
         </div>
 
@@ -126,6 +211,13 @@ export function EditorPage() {
           </Button>
         </div>
       </header>
+
+      {(loadError || notice) && (
+        <div className="flex items-center justify-between border-b border-weave-line bg-weave-elev px-4 py-1.5 text-xs" data-testid="editor-banner">
+          <span className={loadError ? 'text-red-300' : 'text-amber-200'}>{loadError || notice}</span>
+          <button type="button" onClick={() => { setLoadError(null); setNotice(null); }} className="text-weave-txt3 hover:text-weave-txt cursor-pointer">✕</button>
+        </div>
+      )}
 
       {/* Main 4-column workspace row */}
       <div className="flex min-h-0 flex-1 overflow-hidden">

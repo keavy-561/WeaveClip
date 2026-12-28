@@ -21,6 +21,8 @@ func NewChatHandler(chats *service.ChatService) *ChatHandler {
 type ChatRequest struct {
 	Message        string `json:"message" binding:"required"`
 	SelectedClipID string `json:"selectedClipId"`
+	// DryRun 为 true 时只返回修改操作与预览，不持久化时间线（配合前端修改单确认机制）
+	DryRun bool `json:"dryRun"`
 }
 
 // Chat POST /api/projects/:id/chat
@@ -34,7 +36,7 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		BadRequest(c, "invalid request body")
 		return
 	}
-	result, err := h.chats.Chat(projectID, currentUserID(c), req.Message, req.SelectedClipID)
+	result, err := h.chats.ChatWithOptions(projectID, currentUserID(c), req.Message, req.SelectedClipID, req.DryRun)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrProjectNotFound):
@@ -47,7 +49,7 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		return
 	}
 	resp := gin.H{"message": result.Reply, "operations": result.Operations}
-	if result.Timeline != nil {
+	if result.Timeline != nil && !req.DryRun {
 		resp["timeline"] = gin.H{
 			"version":      result.Timeline.Version,
 			"timelineJson": result.Timeline.TimelineJSON,

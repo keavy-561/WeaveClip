@@ -40,6 +40,8 @@ export interface GenerateResponse {
 export interface ChatRequest {
   message: string;
   selectedClipId?: string | null;
+  /** 为 true 时后端只生成并校验操作，不落库，待用户确认修改单后再 PUT 保存 */
+  dryRun?: boolean;
 }
 
 /** 对齐后端 POST /api/projects/:id/chat 响应（工单 B13 契约） */

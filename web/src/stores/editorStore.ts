@@ -24,6 +24,7 @@ export type ProposalStatus = 'pending' | 'applied' | 'dismissed';
 export type LeftTool = 'media' | 'audio' | 'text' | 'sticker' | 'effects' | 'transition' | 'filter' | 'adjust' | 'ai';
 
 interface EditorState {
+  projectId: string;
   dsl: VideoDSL;
   assets: typeof MOCK_ASSETS;
   selectedClipId: string | null;
@@ -71,6 +72,7 @@ interface EditorState {
   updateSelectedClipTransient: (patch: Partial<Clip>) => void;
   changeMusic: (assetId: string) => void;
   addLocalAssets: (assets: typeof MOCK_ASSETS) => void;
+  hydrateProject: (payload: { projectId: string; title?: string; dsl: VideoDSL; assets?: Asset[]; aspectRatio?: '16:9' | '9:16' | '1:1' }) => void;
   updateAsset: (assetId: string, patch: Partial<Asset>) => void;
   addStickerOverlay: (assetId: string) => void;
   addAssetToTimeline: (assetId: string, trackId?: string) => void;
@@ -108,6 +110,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   };
 
   return {
+    projectId: 'demo-tokyo',
     dsl: createDefaultDSL(),
     assets: MOCK_ASSETS,
     selectedClipId: 'clip-3',
@@ -296,6 +299,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
 
     addLocalAssets: (assets) => set((s) => ({ assets: [...assets, ...s.assets] })),
+
+    hydrateProject: ({ projectId, title, dsl, assets, aspectRatio }) =>
+      set((s) => ({
+        projectId,
+        projectTitle: title ?? s.projectTitle,
+        dsl,
+        assets: assets ?? s.assets,
+        aspectRatio: aspectRatio ?? s.aspectRatio,
+        selectedClipId: dsl.tracks.find((t) => t.id === 'v1-main')?.clips[0]?.id ?? null,
+        playhead: 0,
+        playing: false,
+        past: [],
+        future: [],
+        txSnapshot: null,
+        proposals: {},
+        proposalStatus: {},
+        proposalPreviewId: null,
+        version: s.version + 1,
+        lastEditLabel: '加载项目',
+      })),
 
     updateAsset: (assetId, patch) =>
       set((s) => ({

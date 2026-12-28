@@ -75,7 +75,9 @@
     "scene4": "富士黄昏 · 情绪收尾",
     "openInEditor": "带着方案进入编辑器",
     "adjustLabel": "追加修改要求",
-    "adjustPlaceholder": "例如：开头 2 秒加故障风闪白，配乐鼓点再重一点…"
+    "adjustPlaceholder": "例如：开头 2 秒加故障风闪白，配乐鼓点再重一点…",
+    "creatingProject": "正在创建项目并上传素材…",
+    "createError": "创建项目失败，请检查后端连接与登录状态"
   },
   "editor": {
     "saved": "已自动保存",
@@ -123,7 +125,7 @@
     "effectsPanelTitle": "画面氛围特效",
     "fxApplied": "已应用到选中片段参数",
     "transPanelTitle": "转场节奏",
-    "transDesc": "为选中片段（或播放头所在片段）应用转场效果",
+    "transDesc": "在播放头处分割片段并匹配节奏切换",
     "filterPanelTitle": "色彩滤镜",
     "filterApplied": "应用滤镜参数到选中片段",
     "filter1": "原片",
@@ -241,7 +243,13 @@
     },
     "importAudio": "导入音频",
     "audioAdded": "已添加到配乐轨",
-    "transApplied": "已应用转场"
+    "transApplied": "已应用转场",
+    "unsaved": "有未保存更改",
+    "saving": "保存中…",
+    "saveFailed": "保存失败，点击重试",
+    "saveNow": "立即保存（Ctrl/⌘+S）",
+    "loadFailed": "加载项目失败，请确认项目存在且已登录",
+    "uploadingAssets": "正在上传到云端素材库…"
   },
   "login": {
     "title": "登录织影 WeaveClip",
@@ -249,6 +257,7 @@
     "email": "邮箱",
     "password": "密码",
     "submit": "登录并进入工作台",
-    "tip": "默认 Mock 模式无需启动后端；演示账号 demo@weaveclip.dev / demo1234"
+    "tip": "默认 Mock 模式无需启动后端；演示账号 demo@weaveclip.dev / demo1234",
+    "failed": "邮箱或密码错误，请重试"
   }
 }

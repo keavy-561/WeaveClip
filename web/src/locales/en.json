@@ -75,7 +75,9 @@
     "scene4": "Ending · Mt. Fuji dusk",
     "openInEditor": "Open in Pro Editor",
     "adjustLabel": "Add extra direction",
-    "adjustPlaceholder": "e.g. Add a glitch flash in the first 2s, heavier kick drum..."
+    "adjustPlaceholder": "e.g. Add a glitch flash in the first 2s, heavier kick drum...",
+    "creatingProject": "Creating project & uploading assets…",
+    "createError": "Failed to create project. Check backend connection and sign-in."
   },
   "editor": {
     "saved": "Auto-saved",
@@ -123,7 +125,7 @@
     "effectsPanelTitle": "Visual Effects",
     "fxApplied": "Applied to selected clip",
     "transPanelTitle": "Transition Rhythm",
-    "transDesc": "Apply a transition to the selected clip (or the clip under the playhead)",
+    "transDesc": "Split at playhead to create a clean beat cut",
     "filterPanelTitle": "Color Filters",
     "filterApplied": "Apply filter to selected clip",
     "filter1": "Original",
@@ -241,7 +243,13 @@
     },
     "importAudio": "Import audio",
     "audioAdded": "Added to music track",
-    "transApplied": "Transition applied"
+    "transApplied": "Transition applied",
+    "unsaved": "Unsaved changes",
+    "saving": "Saving…",
+    "saveFailed": "Save failed — click to retry",
+    "saveNow": "Save now (Ctrl/⌘+S)",
+    "loadFailed": "Failed to load project. Make sure it exists and you are signed in.",
+    "uploadingAssets": "Uploading to project media library…"
   },
   "login": {
     "title": "Sign in to WeaveClip",
@@ -249,6 +257,7 @@
     "email": "Email",
     "password": "Password",
     "submit": "Sign in & open workspace",
-    "tip": "Mock mode works without a backend. Demo account is pre-filled."
+    "tip": "Mock mode works without a backend. Demo account is pre-filled.",
+    "failed": "Invalid email or password"
   }
 }

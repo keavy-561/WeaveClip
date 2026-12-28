@@ -43,8 +43,15 @@ type ChatResult struct {
 	Timeline   *model.Timeline `json:"-"` // 无修改时为 nil
 }
 
-// Chat 处理一条对话编辑指令。
+// Chat 处理一条对话编辑指令（正式应用并落库）。
 func (s *ChatService) Chat(projectID, userID uint, message, selectedClipID string) (*ChatResult, error) {
+	return s.ChatWithOptions(projectID, userID, message, selectedClipID, false)
+}
+
+// ChatWithOptions 处理一条对话编辑指令。
+// dryRun=true 时只生成并校验修改操作，不写入时间线版本、不写编辑历史，
+// 供前端“AI 剪辑修改单”先预览、用户确认后再走 PUT /timeline 显式落库。
+func (s *ChatService) ChatWithOptions(projectID, userID uint, message, selectedClipID string, dryRun bool) (*ChatResult, error) {
 	project, err := s.projects.GetProject(projectID, userID)
 	if err != nil {
 		return nil, ErrProjectNotFound
@@ -54,11 +61,19 @@ func (s *ChatService) Chat(projectID, userID uint, message, selectedClipID strin
 		if !errors.Is(err, ErrTimelineNotFound) {
 			return nil, err
 		}
-		// 新项目尚未保存过时间线：自动初始化一条空时间线，让对话编辑开箱即用。
-		// 此前直接返回 ErrTimelineNotFound，编辑器 AI 面板对新项目完全不可用。
-		latest, err = s.initEmptyTimeline(projectID, project.Duration)
-		if err != nil {
-			return nil, err
+		if dryRun {
+			// 预览模式只构造内存空时间线，绝不自动持久化
+			rawEmpty, buildErr := buildEmptyTimelineJSON(project.Duration)
+			if buildErr != nil {
+				return nil, buildErr
+			}
+			latest = &model.Timeline{ProjectID: projectID, Version: 0, TimelineJSON: rawEmpty}
+		} else {
+			// 新项目尚未保存过时间线：自动初始化一条空时间线，让对话编辑开箱即用。
+			latest, err = s.initEmptyTimeline(projectID, project.Duration)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	assets, err := s.assets.ListByProject(projectID)
@@ -99,6 +114,11 @@ func (s *ChatService) Chat(projectID, userID uint, message, selectedClipID strin
 	if err != nil {
 		return nil, err
 	}
+	if dryRun {
+		// 仅返回内存预览结果，不落库；正式版本由前端确认修改单后显式 PUT 保存
+		result.Timeline = &model.Timeline{ProjectID: projectID, Version: latest.Version, TimelineJSON: datatypes.JSON(raw)}
+		return result, nil
+	}
 	timeline, err := s.timelines.SaveInternal(projectID, raw, "AI chat edit")
 	if err != nil {
 		return nil, err
@@ -123,6 +143,17 @@ func (s *ChatService) initEmptyTimeline(projectID uint, duration int) (*model.Ti
 	if duration <= 0 {
 		duration = 30
 	}
+	raw, err := buildEmptyTimelineJSON(duration)
+	if err != nil {
+		return nil, err
+	}
+	return s.timelines.SaveInternal(projectID, raw, "initial empty timeline")
+}
+
+func buildEmptyTimelineJSON(duration int) (datatypes.JSON, error) {
+	if duration <= 0 {
+		duration = 30
+	}
 	empty := ai.DSLTimeline{
 		Version:  "1.0",
 		FPS:      30,
@@ -130,11 +161,8 @@ func (s *ChatService) initEmptyTimeline(projectID uint, duration int) (*model.Ti
 		Canvas:   ai.DSLCanvas{Width: 1080, Height: 1920},
 		Tracks:   []ai.DSLTrack{},
 	}
-	raw, err := empty.Marshal()
-	if err != nil {
-		return nil, err
-	}
-	return s.timelines.SaveInternal(projectID, raw, "initial empty timeline")
+	b, err := empty.Marshal()
+	return datatypes.JSON(b), err
 }
 
 func (s *ChatService) llmChat(dsl *ai.DSLTimeline, assets []model.Asset, message, selectedClipID string) (*ai.ChatAgentOutput, error) {

@@ -1,21 +1,36 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
+import { authService } from '@/services/authService';
+import { isRealApiMode } from '@/lib/utils';
 
 export function LoginPage() {
   const { t } = useAppTranslation();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('demo@weaveclip.dev');
-  const [password, setPassword] = useState('demo1234');
+  const real = isRealApiMode();
+  const [email, setEmail] = useState(real ? '' : 'demo@weaveclip.dev');
+  const [password, setPassword] = useState(real ? '' : 'demo1234');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    localStorage.setItem('weaveclip-token', 'demo-session-token');
-    navigate('/editor/demo-tokyo');
+    setBusy(true);
+    setError(null);
+    try {
+      // 统一走 authService.login：Mock 校验演示账号，real 模式请求 POST /api/auth/login
+      const res = await authService.login(email.trim(), password);
+      localStorage.setItem('weaveclip-token', res.token);
+      navigate(real ? '/' : '/editor/demo-tokyo');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('login.failed'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -37,7 +52,15 @@ export function LoginPage() {
           <label className="text-xs text-weave-txt2">{t('login.password')}</label>
           <Input value={password} onChange={(e) => setPassword(e.target.value)} required type="password" />
         </div>
-        <Button type="submit" variant="default" size="lg" className="w-full">{t('login.submit')}</Button>
+        {error && (
+          <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300" data-testid="login-error">
+            {error}
+          </div>
+        )}
+        <Button type="submit" variant="default" size="lg" className="w-full" disabled={busy}>
+          {busy && <Loader2 size={15} className="animate-spin" />}
+          {t('login.submit')}
+        </Button>
         <p className="text-center text-[11px] leading-relaxed text-weave-txt3">{t('login.tip')}</p>
       </form>
     </div>
