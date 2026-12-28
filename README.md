@@ -15,17 +15,15 @@
   </p>
 
   <p>
-    <strong><a href="#zh">中文说明</a></strong> · <strong><a href="#en">English</a></strong>
+    <strong>简体中文</strong> · <a href="./README.en.md"><strong>English</strong></a>
   </p>
 </div>
 
 ---
 
-<h2 id="zh">✨ 中文说明</h2>
-
 WeaveClip（织影）是一个 **AI Native 视频剪辑工作台**。专业五区布局的对标对象是剪映专业版，但灵魂不同：**AI 不做黑盒替剪，而是你的剪辑副驾**。每次对话生成的都是一份**可预览、可应用、可撤销的“剪辑修改单”**——你确认之后，它才落到正式时间线上。
 
-> 以下截图全部来自本次重构后真实前端（`feat/ui-redesign` 分支）运行画面，非纯静态设计稿。
+> 以下截图全部来自真实前端运行画面，非纯静态设计稿。
 
 ![WeaveClip 专业编辑器实拍](doc/images/ui-editor.jpg)
 
@@ -198,88 +196,3 @@ pnpm run check:i18n
 
 - 开源协议：[MIT License](./LICENSE)
 - 内置演示缩略图来源于 [Unsplash](https://unsplash.com/)（已本地化至 `web/public/samples/`，仅作演示用途）。
-
----
-
-<h2 id="en">🇬🇧 English</h2>
-
-**WeaveClip** is an **AI-native video editing workspace** whose layout benchmark is CapCut Pro (Jianying) — five-zone dark editor, multi-track timeline, asset library and inspector — with a fundamentally different AI philosophy: **AI is a co-pilot, not a black-box auto-editor**.
-
-Every AI suggestion arrives as an **Edit Proposal (剪辑修改单)** that you can **preview on the timeline, apply explicitly, and undo in one click**.
-
-![WeaveClip Pro Editor](doc/images/ui-editor.jpg)
-
-### Why this UI & stack?
-
-- **Two-accent visual language**: **Weave Teal `#2DD4BF`** = manual actions (selection, playhead, primary buttons, applied state); **AI Violet `#8B7CFF`** = AI semantics (Weave AI chat, edit proposals, ghost preview ranges). Built on **Deep Graphite** surfaces (`#131417` / `#1B1C20` / `#24262B`).
-- **assistant-ui (`@assistant-ui/react`)**: chat primitives (`ThreadPrimitive`, `MessagePrimitive`, `ComposerPrimitive`, `ThreadPrimitive.Suggestion`) powered by a custom `ChatModelAdapter` — streaming text plus typed `data` message parts (`timeline-proposal`) rendering interactive proposal cards.
-- **Tailwind CSS v4 + shadcn-style Radix UI**: no Semi Design, no legacy admin look; brand color updates propagate live through Tailwind v4 CSS custom properties.
-- **Zustand + Immer**: transactional undo/redo snapshots; dragging and slider scrubbing collapse into a single undo entry.
-- **Native `EditingOperation` contract**: AI edits reuse the exact 12-operation union (`trim`, `delete`, `split`, `change_speed`, `add_caption`, `change_music`, …) expected by the Go backend's `VideoDSL` compiler.
-
-### Pages & Features
-
-| Route | What you can do |
-| --- | --- |
-| `/` | Hero AI prompt bar, draft library (search, All / Recent / AI-assisted filters), continue-last-session banner, template shortcuts |
-| `/create` | Conversational brief, visual tone, aspect ratio (`16:9` / `9:16` / `1:1`), target length, auto captions / beat-sync toggles, 4-scene storyboard outline |
-| `/editor/:projectId` | Full 5-zone editor: 9 tool tabs on the left, rAF playback preview with live subtitles & PiP, AI Weave chat with proposal cards in the center-right, 5-tab inspector, full-width 4-track timeline, slide-out export drawer and Brand Kit modal |
-| `/login` | Clean dark login page with pre-filled demo account (`demo@weaveclip.dev` / `demo1234`) |
-
-### Quick Start
-
-Requires **Node.js 20+** and **pnpm 9** (`corepack enable`).
-
-**A. Frontend-only Mock mode (default, zero backend required):**
-
-```bash
-cd web
-corepack enable
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Open `http://localhost:3000` — Mock mode runs the full assistant-ui streaming chat adapter, proposal preview/apply/revert, timeline drag/trim/snap, and export drawer progress locally.
-
-**B. With the real Go backend:**
-
-```bash
-docker compose up -d --build postgres redis minio server worker
-
-cd web
-echo "VITE_API_MODE=real" > .env.local
-pnpm install --frozen-lockfile
-pnpm dev   # Vite proxies /api and /ws to http://localhost:8080
-```
-
-When `VITE_API_MODE=real`, `chatAdapter.ts` calls `POST /api/projects/:id/chat` directly and wraps returned `operations` into the same proposal card UI. Export settings map to `POST /api/projects/:id/render`.
-
-### Keyboard Shortcuts
-
-`Space` Play/Pause · `Ctrl/Cmd+Z` Undo · `Shift+Ctrl/Cmd+Z` Redo · `Ctrl/Cmd+B` Split at playhead · `Delete` Delete clip (auto-compacts V1) · Drag clips / edge handles to move or trim with magnetic snapping.
-
-### Tests & CI Checks
-
-Identical to the GitHub Actions frontend gate (`pnpm` 9, Node 20):
-
-```bash
-cd web
-pnpm install --frozen-lockfile
-pnpm test:run
-pnpm build
-pnpm run check:i18n
-```
-
-**6 test files / 20 tests passing**, including a real assistant-ui runtime integration test that streams a proposal via `ChatModelAdapter`, renders the proposal card, previews without mutating the formal DSL, and applies it to the timeline.
-
-### Roadmap
-
-- [x] 12-operation DSL & FFmpeg compiler, scene detection, ASR/Vision pipeline
-- [x] UI 2.0: Deep Graphite + Teal/Violet tokens, assistant-ui co-pilot, reversible proposals, interactive timeline
-- [ ] Gin SSE streaming for `/chat` and tool-call events (UI already supports streaming; Mock streams locally, real HTTP call is single-shot today)
-- [ ] Multi-source `<video>` sync / WebCodecs frame-accurate preview (currently keyframe preview)
-- [ ] LUFS loudness normalization, multi-cam alignment and plugin marketplace
-
-### License
-
-Released under the [MIT License](./LICENSE). Demo thumbnails are from [Unsplash](https://unsplash.com/) and bundled locally under `web/public/samples/`.
