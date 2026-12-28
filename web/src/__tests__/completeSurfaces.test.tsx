@@ -381,3 +381,63 @@ describe('Codex round-2 review regressions', () => {
     expect(clip.duration).toBeLessThanOrEqual(0.3);
   });
 });
+
+describe('Codex round-3 review regressions', () => {
+  it('maps transcripts from audio-track narration clips too', () => {
+    const dsl = {
+      version: '1.0', fps: 30, duration: 10,
+      canvas: { width: 1920, height: 1080 },
+      tracks: [
+        { id: 'v1-main', type: 'video', name: '主轨', clips: [] },
+        { id: 'a1-music', type: 'audio', name: '音频', clips: [{ id: 'ac1', type: 'audio', assetId: 'a99', start: 2, duration: 4, sourceStart: 1, speed: 1, volume: 1 }] },
+      ],
+    } as never;
+    const asset = makeAsset('a99', {
+      type: 'audio',
+      analysis: { transcript: { text: 'hello audio', segments: [{ start: 1.5, end: 3, text: 'hello audio' }] } } as never,
+    });
+    const items = mapTranscriptsToTimeline(dsl, [asset]);
+    expect(items).toHaveLength(1);
+    expect(items[0].text).toBe('hello audio');
+    expect(items[0].start).toBeCloseTo(2.5, 2);
+  });
+
+  it('waits for slow initial load before applying generated timeline so stale hydrate cannot overwrite', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    sessionStorage.setItem('weaveclip-gen-79', JSON.stringify({ generationId: '555' }));
+    const staleDsl = { version: '1.0', fps: 30, duration: 4, canvas: { width: 1920, height: 1080 }, tracks: [] };
+    const generatedDsl = {
+      version: '1.0', fps: 30, duration: 4, canvas: { width: 1920, height: 1080 },
+      tracks: [{ id: 'v1-main', type: 'video', clips: [{ id: 'ai-clip-99', assetId: 'c1', start: 0, end: 4, sourceStart: 0, duration: 4 }] }],
+    };
+    vi.spyOn(projectService, 'get').mockResolvedValue({
+      id: '79', name: '慢加载项目', status: 'draft', duration: 4, aspectRatio: '16:9', style: 'cinematic', createdAt: '', updatedAt: '',
+    });
+    let getCalls = 0;
+    vi.spyOn(timelineService, 'get').mockImplementation(() => {
+      getCalls += 1;
+      if (getCalls === 1) {
+        // 首次加载比 1.5s 首次轮询更慢（1800ms），并带回生成前的空时间线
+        return new Promise((resolve) => setTimeout(() => resolve({ id: 1, projectId: 79, version: 1, timelineJson: staleDsl, createdAt: '', updatedAt: '' } as never), 1800));
+      }
+      return Promise.resolve({ id: 2, projectId: 79, version: 2, timelineJson: generatedDsl, createdAt: '', updatedAt: '' } as never);
+    });
+    vi.spyOn(timelineService, 'save').mockResolvedValue({ id: 3, projectId: 79, version: 3, timelineJson: generatedDsl, createdAt: '', updatedAt: '' } as never);
+    vi.spyOn(assetService, 'list').mockResolvedValue([]);
+    vi.spyOn(generateService, 'status').mockResolvedValue({ generationId: 555, status: 'completed' } as never);
+
+    renderOriginal(
+      <MemoryRouter initialEntries={['/editor/79']}>
+        <I18nProvider>
+          <Routes><Route path="/editor/:projectId" element={<EditorPage />} /></Routes>
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      const found = useEditorStore.getState().dsl.tracks.some((t) => t.clips.some((c) => c.id === 'ai-clip-99'));
+      expect(found).toBe(true);
+    }, { timeout: 8000 });
+    await waitFor(() => expect(sessionStorage.getItem('weaveclip-gen-79')).toBeNull(), { timeout: 3000 });
+    expect(screen.queryByTestId('gen-load-btn')).toBeNull();
+  }, 15000);
+});

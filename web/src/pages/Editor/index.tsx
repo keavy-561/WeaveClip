@@ -33,6 +33,7 @@ export function EditorPage() {
   const [saveState, setSaveState] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const savedVersionRef = useRef<number>(useEditorStore.getState().version);
   const baselineVersionRef = useRef<number | null>(null);
+  const initialLoadRef = useRef<Promise<void> | null>(null);
   const dslVersion = useEditorStore((s) => s.version);
 
   const projectTitle = useEditorStore((s) => s.projectTitle);
@@ -61,7 +62,7 @@ export function EditorPage() {
     } catch { /* ignore */ }
 
     baselineVersionRef.current = null;
-    loadEditorProject(projectId)
+    initialLoadRef.current = loadEditorProject(projectId)
       .then(() => {
         if (cancelled) return;
         savedVersionRef.current = useEditorStore.getState().version;
@@ -94,6 +95,10 @@ export function EditorPage() {
     setGenBanner({ kind: 'processing', message: t('editor.genRunning') });
 
     const loadGenerated = async () => {
+      // 先等待初始项目加载结束，避免较慢的旧快照 hydrate 覆盖随后拉到的 AI 成片
+      const pendingInitial = initialLoadRef.current;
+      if (pendingInitial) await pendingInitial.catch(() => {});
+      if (cancelled) return;
       await loadEditorProject(projectId);
       savedVersionRef.current = useEditorStore.getState().version;
       setSaveState('saved');

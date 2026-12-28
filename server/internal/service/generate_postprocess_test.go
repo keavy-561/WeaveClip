@@ -52,3 +52,38 @@ func TestPostProcessDSLEnrichesCanvasCaptionsAndBGM(t *testing.T) {
 		t.Fatalf("post processed dsl invalid: %v", err)
 	}
 }
+
+func TestPostProcessDSLReusesExistingEmptyAudioTrack(t *testing.T) {
+	rawDoc := ai.DSLTimeline{
+		Version: "1.0", FPS: 30, Duration: 6,
+		Canvas: ai.DSLCanvas{Width: 1080, Height: 1920},
+		Tracks: []ai.DSLTrack{
+			{ID: "v1-main", Type: "video", Clips: []ai.DSLClip{{ID: "c1", AssetID: "10", Type: "video", Start: 0, End: 6}}},
+			{ID: "a1-music", Type: "audio", Name: "音乐", Clips: []ai.DSLClip{}},
+		},
+	}
+	raw, _ := json.Marshal(rawDoc)
+	auto := true
+	all := []model.Asset{{ID: 99, Type: "audio", Duration: 20}}
+	svc := &GenerateService{}
+	out := svc.postProcessDSL(raw, []model.Asset{}, all, GenerateOptions{AutoMusic: &auto})
+	var doc ai.DSLTimeline
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	audioTracks := 0
+	for _, tr := range doc.Tracks {
+		if tr.Type == "audio" {
+			audioTracks++
+			if tr.ID != "a1-music" || len(tr.Clips) != 1 {
+				t.Fatalf("expected BGM placed into existing a1-music track, got %+v", tr)
+			}
+		}
+	}
+	if audioTracks != 1 {
+		t.Fatalf("expected exactly 1 audio track, got %d", audioTracks)
+	}
+	if err := doc.Validate(); err != nil {
+		t.Fatalf("dsl invalid: %v", err)
+	}
+}

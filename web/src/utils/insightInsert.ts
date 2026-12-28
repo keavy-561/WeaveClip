@@ -6,13 +6,13 @@ const uid = (prefix: string) => `${prefix}-insight-${Date.now().toString(36)}-${
 
 /**
  * 把项目素材的 ASR 转写分段映射到当前时间线片段（考虑 sourceStart/trimIn 与 speed）。
- * 只映射当前在轨道上的片段源区间内的语音，跳过空白间隙。
+ * 只映射当前在轨道上的片段源区间内的语音（含主轨视频与音频轨旁白片段），跳过空白间隙。
  */
 export function mapTranscriptsToTimeline(dsl: VideoDSL, assets: Asset[]): Array<{ start: number; end: number; text: string }> {
   const byId = new Map(assets.map((a) => [String(a.id), a]));
   const out: Array<{ start: number; end: number; text: string }> = [];
   for (const track of dsl.tracks) {
-    if (track.type !== 'video') continue;
+    if (track.type !== 'video' && track.type !== 'audio') continue;
     for (const clip of track.clips) {
       if (!clip.assetId) continue;
       const asset = byId.get(String(clip.assetId));

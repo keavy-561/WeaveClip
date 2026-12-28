@@ -73,7 +73,7 @@
 | Editor state | **Zustand 5 + Immer 10** | Fast partial subscriptions + immutable snapshot undo/redo stack; drags and slider scrubbing collapse into a single undo entry via transient transactions |
 | Framework & build | **React 18.3 · TypeScript 5.6 · Vite 6** | Matches assistant-ui `peerDependencies` (React 18/19) and keeps upgrade cost low |
 | Data & i18n | **TanStack Query 5 · Axios · i18next** | Server-state caching decoupled from requests; `zh.json` / `en.json` strictly validated by the CI `check:i18n` gate |
-| Testing | **Vitest 4 · Testing Library · jsdom** | 67 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
+| Testing | **Vitest 4 · Testing Library · jsdom** | 69 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
 
 ### 🏗 Architecture
 
@@ -214,7 +214,7 @@ pnpm build
 pnpm run check:i18n
 ```
 
-Current frontend status: **12 test files, 67 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
+Current frontend status: **12 test files, 69 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
 
 Backend gates and real FFmpeg end-to-end render checks (run under `server/`):
 

@@ -233,15 +233,28 @@ func (s *GenerateService) postProcessDSL(raw []byte, usableAssets, allAssets []m
 					end = a.Duration
 				}
 				vol := 0.25
-				doc.Tracks = append(doc.Tracks, ai.DSLTrack{
-					ID:   "a1-music",
-					Type: "audio",
-					Name: "背景音乐",
-					Clips: []ai.DSLClip{{
-						ID: "bgm-auto-1", AssetID: strconv.Itoa(int(a.ID)), Type: "audio",
-						Start: 0, End: round3Float(end), Speed: 1, Volume: &vol,
-					}},
-				})
+				bgmClip := ai.DSLClip{
+					ID: "bgm-auto-1", AssetID: strconv.Itoa(int(a.ID)), Type: "audio",
+					Start: 0, End: round3Float(end), Speed: 1, Volume: &vol,
+				}
+				// 优先复用已有的空 audio 轨道（如 canonical a1-music），避免生成前端无法编辑的额外音轨
+				reusedIdx := -1
+				for idx := range doc.Tracks {
+					if doc.Tracks[idx].Type == "audio" {
+						reusedIdx = idx
+						break
+					}
+				}
+				if reusedIdx >= 0 {
+					doc.Tracks[reusedIdx].Clips = append(doc.Tracks[reusedIdx].Clips, bgmClip)
+				} else {
+					doc.Tracks = append(doc.Tracks, ai.DSLTrack{
+						ID:    "a1-music",
+						Type:  "audio",
+						Name:  "背景音乐",
+						Clips: []ai.DSLClip{bgmClip},
+					})
+				}
 				changed = true
 				break
 			}
