@@ -67,6 +67,15 @@ export const assetService = {
     return normalizeAsset(data.asset);
   },
 
+  /** GET /api/assets/:id/stream —— 携带 JWT 拉取原始素材 Blob，供预览台解码播放 */
+  fetchStreamBlob: async (assetId: string): Promise<Blob> => {
+    const { data } = await api.get<Blob>(`/assets/${assetId}/stream`, {
+      responseType: 'blob',
+      timeout: 120000,
+    });
+    return data;
+  },
+
   /** DELETE /api/assets/:id */
   remove: async (assetId: string): Promise<void> => {
     await api.delete(`/assets/${assetId}`);
@@ -81,8 +90,10 @@ export const analyzeService = {
   },
 
   /** GET /api/projects/:id/analysis */
-  status: async (projectId: string): Promise<AnalyzeStatus> => {
-    const { data } = await api.get<AnalyzeStatus>(`/projects/${projectId}/analysis`);
+  status: async (projectId: string, analysisId?: string | number): Promise<AnalyzeStatus> => {
+    const { data } = await api.get<AnalyzeStatus>(`/projects/${projectId}/analysis`, {
+      params: analysisId !== undefined && analysisId !== '' ? { analysisId } : undefined,
+    });
     return data;
   },
 };

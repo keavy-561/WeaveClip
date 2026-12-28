@@ -180,10 +180,11 @@ func (t *DSLTimeline) validateNoOverlap() error {
 
 // AssetSummary 传给 LLM 的素材摘要（避免塞完整元数据）。
 type AssetSummary struct {
-	ID       string  `json:"id"`
-	Type     string  `json:"type"`
-	FileName string  `json:"fileName"`
-	Duration float64 `json:"duration"`
+	ID         string  `json:"id"`
+	Type       string  `json:"type"`
+	FileName   string  `json:"fileName"`
+	Duration   float64 `json:"duration"`
+	Transcript string  `json:"transcript,omitempty"`
 }
 
 // NominalImageDuration 图片素材的名义时长（秒）：图片没有播放时长，规划时按
@@ -200,10 +201,11 @@ func SummarizeAssets(assets []model.Asset) []AssetSummary {
 			duration = NominalImageDuration
 		}
 		out = append(out, AssetSummary{
-			ID:       fmt.Sprintf("%d", a.ID),
-			Type:     a.Type,
-			FileName: a.FileName,
-			Duration: duration,
+			ID:         fmt.Sprintf("%d", a.ID),
+			Type:       a.Type,
+			FileName:   a.FileName,
+			Duration:   duration,
+			Transcript: truncateRunes(ExtractTranscriptText(a), 300),
 		})
 	}
 	return out

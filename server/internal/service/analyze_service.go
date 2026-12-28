@@ -38,21 +38,21 @@ func (s *AnalyzeService) Start(projectID, userID uint, assetIDs []uint) (*model.
 		return nil, err
 	}
 	belongs := map[uint]bool{}
-	videoCount := 0
+	mediaCount := 0
 	for _, a := range all {
 		belongs[a.ID] = true
-		if a.Type == "video" {
-			videoCount++
+		if a.Type == "video" || a.Type == "audio" {
+			mediaCount++
 		}
 	}
-	if videoCount == 0 {
+	if mediaCount == 0 {
 		return nil, ErrNoAssets
 	}
 	ids := assetIDs
 	if len(ids) == 0 {
-		// 缺省分析全部视频素材
+		// 缺省分析全部音视频素材
 		for _, a := range all {
-			if a.Type == "video" {
+			if a.Type == "video" || a.Type == "audio" {
 				ids = append(ids, a.ID)
 			}
 		}

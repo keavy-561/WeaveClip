@@ -20,14 +20,31 @@ export interface Asset {
   createdAt: string;
 }
 
+export interface TranscriptSegmentInfo {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface AssetAnalysis {
-  scenesIdentified: boolean;
-  transcriptGenerated: boolean;
-  bestMomentsFound: boolean;
-  summary: {
-    strongMoments: number;
-    talkingHead: number;
-    bRoll: number;
-    duplicates: number;
+  status?: string;
+  reason?: string;
+  processedAt?: string;
+  clipsAnalyzed?: number;
+  scenes?: Array<{ time: number }>;
+  scenesError?: string;
+  transcript?: {
+    text?: string;
+    segments?: TranscriptSegmentInfo[];
   };
+  transcriptError?: string;
+  transcriptStatus?: string;
+  visionStatus?: string;
+  visionError?: string;
+  vision?: {
+    strongMoments?: Array<{ time: number; reason?: string }>;
+    talkingHead?: boolean;
+    bRoll?: Array<{ time: number; reason?: string }>;
+  };
+  [key: string]: unknown;
 }

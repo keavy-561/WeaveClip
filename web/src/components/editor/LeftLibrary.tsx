@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Clapperboard, Music, Type, Sticker, Sparkles, Shuffle, Filter, SlidersHorizontal, Wand2,
   Search, Upload, Plus, WandSparkles, Play,
@@ -8,13 +8,12 @@ import { useEditorStore, type LeftTool } from '@/stores/editorStore';
 import type { Asset } from '@/types/asset';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Slider } from '@/components/ui/slider';
 import { cn, isRealApiMode } from '@/lib/utils';
 import { uploadProjectFiles } from '@/services/realWorkflow';
 import { sendPromptToAi } from '@/lib/events';
 import { probeVideoThumbnail } from '@/utils/mediaImport';
+import { AssetInsightSection } from './AssetInsightSection';
 
 export function LeftLibrary() {
   const { t } = useAppTranslation();
@@ -57,8 +56,17 @@ export function LeftLibrary() {
 
   const flash = (msg: string) => {
     setFxToast(msg);
-    setTimeout(() => setFxToast((cur) => (cur === msg ? null : cur)), 2200);
+    setTimeout(() => setFxToast((cur) => (cur === msg ? null : cur)), 2600);
   };
+
+  useEffect(() => {
+    const onToast = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (typeof detail === 'string' && detail) flash(detail);
+    };
+    window.addEventListener('weaveclip:toast', onToast);
+    return () => window.removeEventListener('weaveclip:toast', onToast);
+  }, []);
 
   const catKeywords: Record<string, string[]> = {
     city: ['城市', '街头', '夜景', '霓虹'],
@@ -436,8 +444,7 @@ export function LeftLibrary() {
                 <span>{item.label}</span>
               </button>
             ))}
-            <Badge variant="ai">{t('editor.proposal.header')}</Badge>
-            <Slider value={80} onChange={() => {}} />
+            <AssetInsightSection projectId={currentProjectId} />
           </div>
         )}
       </div>

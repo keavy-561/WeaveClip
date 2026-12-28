@@ -21,8 +21,12 @@ func NewGenerateHandler(generations *service.GenerateService) *GenerateHandler {
 }
 
 type StartGenerateReq struct {
-	Prompt  string           `json:"prompt" binding:"required"`
-	Answers []service.Answer `json:"answers"` // 澄清追问的回填
+	Prompt      string           `json:"prompt" binding:"required"`
+	Answers     []service.Answer `json:"answers"`
+	AspectRatio string           `json:"aspectRatio"`
+	DurationSec float64          `json:"durationSec"`
+	AutoCaption *bool            `json:"autoCaption"`
+	AutoMusic   *bool            `json:"autoMusic"`
 }
 
 // Start POST /api/projects/:id/generate
@@ -36,7 +40,10 @@ func (h *GenerateHandler) Start(c *gin.Context) {
 		BadRequest(c, "invalid request body")
 		return
 	}
-	gen, err := h.generations.StartGeneration(projectID, currentUserID(c), req.Prompt, req.Answers)
+	gen, err := h.generations.StartGeneration(projectID, currentUserID(c), req.Prompt, req.Answers, service.GenerateOptions{
+		AspectRatio: req.AspectRatio, DurationSec: req.DurationSec,
+		AutoCaption: req.AutoCaption, AutoMusic: req.AutoMusic,
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrProjectNotFound):

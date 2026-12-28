@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,13 +46,35 @@ type UploadService struct {
 	store   storage.Storage
 	tools   media.Tools
 	toolsOK bool
+	// streamAllowedHosts 允许访问内网/环回地址的受信任主机名（如自建 MinIO endpoint 主机）
+	streamAllowedHosts map[string]bool
 }
 
 // NewUploadService 创建上传服务；工具缺失时管线自动降级为 skipped。
 func NewUploadService(assets repository.AssetRepository, proj ProjectFinder, store storage.Storage,
 	ffprobePath, ffmpegPath string) *UploadService {
 	tools, ok := media.LookupTools(ffprobePath, ffmpegPath)
-	return &UploadService{assets: assets, proj: proj, store: store, tools: tools, toolsOK: ok}
+	return &UploadService{
+		assets: assets, proj: proj, store: store, tools: tools, toolsOK: ok,
+		streamAllowedHosts: map[string]bool{},
+	}
+}
+
+// WithStreamAllowedHosts 允许指定主机名（用于受信任的内网对象存储地址）走流式代理。
+func (s *UploadService) WithStreamAllowedHosts(hosts ...string) *UploadService {
+	if s.streamAllowedHosts == nil {
+		s.streamAllowedHosts = map[string]bool{}
+	}
+	for _, h := range hosts {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if hostOnly, _, err := net.SplitHostPort(h); err == nil {
+			h = hostOnly
+		}
+		if h != "" {
+			s.streamAllowedHosts[h] = true
+		}
+	}
+	return s
 }
 
 // Presign 创建素材记录并返回直传 URL。
@@ -295,4 +319,117 @@ func (s *UploadService) DecorateThumbnail(asset *model.Asset) {
 	if u, err := s.store.PresignGet(ctx, asset.ThumbnailURL, 24*time.Hour); err == nil {
 		asset.ThumbnailURL = u
 	}
+}
+
+// ErrUnsafeStreamTarget 远程素材地址指向非公网/内网地址，禁止服务端代理拉取（防 SSRF）。
+var ErrUnsafeStreamTarget = errors.New("asset stream target is not allowed")
+
+// isNonPublicIP 判断 IP 是否属于环回、私网、链路本地、组播、未指定或 CGNAT 段。
+func isNonPublicIP(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1]&0xc0 == 64 { // 100.64.0.0/10
+		return true
+	}
+	return false
+}
+
+func (s *UploadService) isAllowedStreamHost(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	return s.streamAllowedHosts[h]
+}
+
+// OpenStream 打开素材底层对象读取流（用于编辑器鉴权代理播放/预览）。
+// 对 http(s) 外部源严格限制为公网地址（受信任主机白名单除外），校验 DNS 与每次重定向/连接 IP，防止 SSRF。
+func (s *UploadService) OpenStream(ctx context.Context, storagePath string) (io.ReadCloser, error) {
+	if storagePath == "" {
+		return nil, ErrAssetNotFound
+	}
+	if strings.HasPrefix(storagePath, "http://") || strings.HasPrefix(storagePath, "https://") {
+		u, err := url.Parse(storagePath)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Hostname() == "" {
+			return nil, ErrUnsafeStreamTarget
+		}
+		hostname := u.Hostname()
+		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", hostname)
+		if err != nil || len(ips) == 0 {
+			return nil, ErrUnsafeStreamTarget
+		}
+		hostTrusted := s.isAllowedStreamHost(hostname)
+		for _, ip := range ips {
+			if isNonPublicIP(ip) && !hostTrusted {
+				return nil, ErrUnsafeStreamTarget
+			}
+		}
+		dialer := &net.Dialer{Timeout: 10 * time.Second}
+		transport := &http.Transport{
+			ResponseHeaderTimeout: 15 * time.Second,
+			DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
+				h, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				resolved, err := net.DefaultResolver.LookupIP(dctx, "ip", h)
+				if err != nil || len(resolved) == 0 {
+					return nil, ErrUnsafeStreamTarget
+				}
+				trusted := s.isAllowedStreamHost(h)
+				var lastErr error
+				for _, ip := range resolved {
+					if isNonPublicIP(ip) && !trusted {
+						lastErr = ErrUnsafeStreamTarget
+						continue
+					}
+					conn, derr := dialer.DialContext(dctx, network, net.JoinHostPort(ip.String(), port))
+					if derr == nil {
+						return conn, nil
+					}
+					lastErr = derr
+				}
+				if lastErr == nil {
+					lastErr = ErrUnsafeStreamTarget
+				}
+				return nil, lastErr
+			},
+		}
+		client := &http.Client{
+			Transport: transport,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 5 {
+					return errors.New("too many redirects")
+				}
+				if (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.User != nil {
+					return ErrUnsafeStreamTarget
+				}
+				return nil
+			},
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			resp.Body.Close()
+			return nil, ErrAssetNotFound
+		}
+		return resp.Body, nil
+	}
+	if s.store == nil {
+		return nil, ErrAssetNotFound
+	}
+	key := storagePath
+	if strings.HasPrefix(storagePath, "/mock/") {
+		key = strings.TrimPrefix(storagePath, "/")
+	}
+	rc, err := s.store.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return rc, nil
 }

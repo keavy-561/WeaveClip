@@ -3,6 +3,7 @@ import { X, Film, CheckCircle2, Download, Loader2, AlertCircle } from 'lucide-re
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { useEditorStore } from '@/stores/editorStore';
 import { renderService } from '@/services/generateService';
+import { watchRenderProgress } from '@/services/renderProgress';
 import { saveEditorTimeline } from '@/services/realWorkflow';
 import { resolveExportDimensions } from '@/utils/renderExport';
 import { isRealApiMode } from '@/lib/utils';
@@ -44,7 +45,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   useEffect(() => {
     if (state !== 'running') return;
     if (isRealApiMode()) {
-      let timer: ReturnType<typeof setInterval> | undefined;
+      let stopWatch: (() => void) | undefined;
       let cancelled = false;
       const unwrap = (raw: unknown): Record<string, unknown> => {
         const obj = (raw ?? {}) as Record<string, unknown>;
@@ -53,7 +54,6 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       };
       const fail = (msg?: unknown) => {
         if (cancelled) return;
-        if (timer) clearInterval(timer);
         setErrorMsg(typeof msg === 'string' && msg ? msg : t('editor.export.failed'));
         setState('error');
       };
@@ -76,38 +76,29 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
         .then((res: unknown) => {
           if (cancelled) return;
           const r = unwrap(res);
-          const renderId = String(r.renderId ?? r.id ?? '');
-          if (!renderId) {
+          const idStr = String(r.renderId ?? r.id ?? '');
+          if (!idStr) {
             fail();
             return;
           }
-          timer = setInterval(async () => {
-            try {
-              const st = unwrap(await renderService.status(renderId));
-              const rawProg = Number(st.progress ?? 0);
-              const pct = Math.round(rawProg > 0 && rawProg <= 1 ? rawProg * 100 : rawProg);
-              setProgress(Math.max(0, Math.min(100, pct)));
-              const status = String(st.status || '').toLowerCase();
-              if (status === 'completed' || status === 'succeeded') {
-                setProgress(100);
-                setDownloadUrl(typeof st.downloadUrl === 'string' && st.downloadUrl ? st.downloadUrl : null);
-                if (typeof st.downloadPath === 'string' && st.downloadPath) setDownloadPath(st.downloadPath);
-                setRenderId(renderId);
-                setState('done');
-                if (timer) clearInterval(timer);
-              } else if (status === 'failed' || status === 'error') {
-                fail(st.error);
-              }
-            } catch (err) {
-              fail(err instanceof Error ? err.message : undefined);
-            }
-          }, 1200);
+          stopWatch = watchRenderProgress(idStr, {
+            onProgress: (pct) => { if (!cancelled) setProgress(pct); },
+            onDone: (info) => {
+              if (cancelled) return;
+              setProgress(100);
+              setDownloadUrl(info.downloadUrl || null);
+              setDownloadPath(info.downloadPath || `/api/renders/${idStr}/download`);
+              setRenderId(idStr);
+              setState('done');
+            },
+            onError: (msg) => fail(msg),
+          });
         })
         .catch((err: unknown) => fail(err instanceof Error ? err.message : undefined));
       })();
       return () => {
         cancelled = true;
-        if (timer) clearInterval(timer);
+        if (stopWatch) stopWatch();
       };
     }
     const timer = setInterval(() => {
@@ -270,7 +261,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
             </div>
           )}
 
-          <p className="text-[11px] leading-relaxed text-weave-txt3">{isRealApiMode() ? t('editor.export.realNotice') : t('editor.export.mockNotice')}</p>
+          <p className="text-[11px] leading-relaxed text-weave-txt3">{isRealApiMode() ? `${t('editor.export.realNotice')}${state === 'running' ? ` · ${t('editor.export.wsMode')}` : ''}` : t('editor.export.mockNotice')}</p>
         </div>
 
         <div className="space-y-2 border-t border-weave-line p-5">

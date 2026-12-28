@@ -1,11 +1,13 @@
 package repository
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/weaveclip/server/internal/model"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type AssetRepository interface {
@@ -17,6 +19,8 @@ type AssetRepository interface {
 	// UpdateAnalysis 只更新 analysis 列：分析 worker 与上传处理管线并发写同一素材，
 	// 整行 Save 会互相清空对方刚写入的字段（工单 WO8-10）。
 	UpdateAnalysis(assetID uint, analysis []byte) error
+	// MergeAnalysis 在行锁/互斥锁内把 patch 顶层键合并进现有 analysis JSON，避免并发任务互相覆盖。
+	MergeAnalysis(assetID uint, patch map[string]any) error
 	// UpdateMediaInfo 只更新上传处理产物列（status/file_size/探针字段/缩略图/metadata），
 	// 供处理管线局部回写（工单 WO8-10）。
 	UpdateMediaInfo(assetID uint, info AssetMediaInfo) error
@@ -71,6 +75,28 @@ func (r *gormAssetRepo) Update(asset *model.Asset) error {
 func (r *gormAssetRepo) UpdateAnalysis(assetID uint, analysis []byte) error {
 	return r.db.Model(&model.Asset{}).Where("id = ?", assetID).
 		Update("analysis", datatypes.JSON(analysis)).Error
+}
+
+// MergeAnalysis 事务内锁定素材行后合并 analysis JSON 顶层键，防止与并发 ASR/分析任务互相覆盖。
+func (r *gormAssetRepo) MergeAnalysis(assetID uint, patch map[string]any) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var asset model.Asset
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&asset, assetID).Error; err != nil {
+			return err
+		}
+		merged := map[string]any{}
+		if len(asset.Analysis) > 0 {
+			_ = json.Unmarshal(asset.Analysis, &merged)
+		}
+		for k, v := range patch {
+			merged[k] = v
+		}
+		b, err := json.Marshal(merged)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&model.Asset{}).Where("id = ?", assetID).Update("analysis", datatypes.JSON(b)).Error
+	})
 }
 
 // UpdateMediaInfo 局部更新处理产物列，不触碰 analysis/transcript（工单 WO8-10）。
@@ -160,6 +186,30 @@ func (r *mockAssetRepo) UpdateAnalysis(assetID uint, analysis []byte) error {
 	for i := range r.assets {
 		if r.assets[i].ID == assetID {
 			r.assets[i].Analysis = datatypes.JSON(analysis)
+			return nil
+		}
+	}
+	return gorm.ErrRecordNotFound
+}
+
+// MergeAnalysis mock 实现：互斥锁内合并顶层键。
+func (r *mockAssetRepo) MergeAnalysis(assetID uint, patch map[string]any) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.assets {
+		if r.assets[i].ID == assetID {
+			merged := map[string]any{}
+			if len(r.assets[i].Analysis) > 0 {
+				_ = json.Unmarshal(r.assets[i].Analysis, &merged)
+			}
+			for k, v := range patch {
+				merged[k] = v
+			}
+			b, err := json.Marshal(merged)
+			if err != nil {
+				return err
+			}
+			r.assets[i].Analysis = datatypes.JSON(b)
 			return nil
 		}
 	}

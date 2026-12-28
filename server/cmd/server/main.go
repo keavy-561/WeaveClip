@@ -155,7 +155,9 @@ func main() {
 		generationRepo = repository.NewMockGenerationRepo()
 	}
 	generateService := service.NewGenerateService(generationRepo, projectService, assetRepo, timelineService, pipeline)
+	generateService.WithMediaTools(store, cfg.AI.OpenAIKey, cfg.AI.OpenAIBaseURL)
 	generateHandler := handler.NewGenerateHandler(generateService)
+	aiHandler := handler.NewAIHandler(llmClient)
 
 	var editRepo repository.EditRepository
 	if db != nil {
@@ -270,12 +272,17 @@ func main() {
 			projects.GET("/:id/timeline/versions", timelineHandler.ListVersions)
 			projects.PUT("/:id/timeline", timelineHandler.Save)
 			projects.POST("/:id/generate", generateHandler.Start)
+			aiRoutes := api.Group("/ai", middleware.Auth())
+			{
+				aiRoutes.POST("/outline", aiHandler.Outline)
+			}
 			projects.POST("/:id/chat", chatHandler.Chat)
 			projects.POST("/:id/analyze", analyzeHandler.Start)
 			projects.GET("/:id/analysis", analyzeHandler.Status)
 			projects.POST("/:id/render", renderHandler.Start)
 		}
 		api.GET("/assets/:id", middleware.Auth(), assetHandler.Get)
+		api.GET("/assets/:id/stream", middleware.Auth(), assetHandler.Stream)
 		api.DELETE("/assets/:id", middleware.Auth(), assetHandler.Delete)
 		api.GET("/generations/:id", middleware.Auth(), generateHandler.Get)
 		api.GET("/renders/:id", middleware.Auth(), renderHandler.Get)

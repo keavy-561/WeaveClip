@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/weaveclip/server/internal/model"
@@ -65,6 +66,25 @@ func (r *fakeAssetRepo) UpdateAnalysis(assetID uint, analysis []byte) error {
 }
 
 // UpdateMediaInfo 补齐 AssetRepository 新增接口方法（工单 WO8-10）。
+func (r *fakeAssetRepo) MergeAnalysis(assetID uint, patch map[string]any) error {
+	for i := range r.assets {
+		if r.assets[i].ID == assetID {
+			m := map[string]any{}
+			if len(r.assets[i].Analysis) > 0 {
+				_ = json.Unmarshal(r.assets[i].Analysis, &m)
+			}
+			for k, v := range patch {
+				m[k] = v
+			}
+			if b, err := json.Marshal(m); err == nil {
+				r.assets[i].Analysis = datatypes.JSON(b)
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
 func (r *fakeAssetRepo) UpdateMediaInfo(assetID uint, info repository.AssetMediaInfo) error {
 	for i := range r.assets {
 		if r.assets[i].ID != assetID {

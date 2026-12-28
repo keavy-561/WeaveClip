@@ -55,11 +55,12 @@
 | --- | --- | --- |
 | **AI co-pilot (assistant-ui)** | ✅ True token streaming | Built on `@assistant-ui/react` and a custom `ChatModelAdapter`; real mode streams tokens directly from OpenAI or Anthropic and incrementally extracts the natural-language `message` field over SSE, persisting only after proposal confirmation |
 | **Proposal preview / apply / undo** | ✅ Complete loop | Preview highlights affected clips without touching the formal DSL; applying emits native `EditingOperation`s and supports one-click revert or `Ctrl/⌘Z` |
-| **Five-zone pro editor** | ✅ Usable | Top bar (undo/redo, snapping, Brand Kit, export) · 9 left tool panels · 16:9 / 9:16 / 1:1 preview stage (rAF playback clock, subtitle/PiP overlays) · 5-tab inspector |
+| **Five-zone pro editor** | ✅ Usable | Top bar (undo/redo, snapping, Brand Kit, export) · 9 left tool panels · 16:9 / 9:16 / 1:1 preview stage (rAF clock + real `<video>` multi-track decoding synced to playhead, speed & `trimIn`, with live caption/PiP overlays) · 5-tab inspector |
 | **Multi-track timeline** | ✅ Full interaction | T1 captions / V2 picture-in-picture / V1 main video / A1 music; pointer drag, edge trimming, magnetic snapping, playhead click/drag, auto-compacting delete |
-| **Home / Drafts & AI creation brief** | ✅ Usable | Draft search and filters, one-sentence brief straight into creation, 4-scene storyboard outline, aspect ratio / tone / auto-caption toggles |
+| **Home / Drafts & AI creation brief** | ✅ Full loop | Draft search & filters; creation page 4-act outline calls real `POST /api/ai/outline` (LLM when key configured, clearly labeled heuristic fallback otherwise); `/generate` passes ratio/duration/auto-caption/auto-music and the editor tracks progress and auto-loads the result |
 | **Brand Kit** | ✅ Usable | Custom brand color written live into the Tailwind v4 CSS token `--color-weave-teal` |
-| **Multi-format export drawer** | ✅ Real FFmpeg output | MP4 / MOV / WebM containers and high/mid/low quality tiers; saves the latest timeline first and downloads the finished file with the matching extension via JWT proxy |
+| **Asset insights & auto captions** | ✅ Complete loop | Editor AI panel triggers `/analyze` (scene cuts, local Whisper or Whisper API ASR, Vision highlights) with live progress; insert highlight moments or map transcripts into non-overlapping captions in one click (undoable) |
+| **Multi-format export drawer** | ✅ Real FFmpeg output | MP4 / MOV / WebM and high/mid/low quality tiers; saves timeline first, tracks progress over `/ws/render/:id` WebSocket with HTTP polling fallback, and downloads via JWT proxy |
 | **Go editing & render backend** | ✅ Full-element compositing | Pure-function DSL → FFmpeg `filter_complex`: main-track speed/color/transform/gaps/transitions, PiP overlays with chroma-key, original + multi-track BGM mixing (speed/pitch/denoise/volume), styled ASS subtitle burn-in, plus Whisper API & Vision analysis |
 
 ### 🛠 Frontend Stack
@@ -72,7 +73,7 @@
 | Editor state | **Zustand 5 + Immer 10** | Fast partial subscriptions + immutable snapshot undo/redo stack; drags and slider scrubbing collapse into a single undo entry via transient transactions |
 | Framework & build | **React 18.3 · TypeScript 5.6 · Vite 6** | Matches assistant-ui `peerDependencies` (React 18/19) and keeps upgrade cost low |
 | Data & i18n | **TanStack Query 5 · Axios · i18next** | Server-state caching decoupled from requests; `zh.json` / `en.json` strictly validated by the CI `check:i18n` gate |
-| Testing | **Vitest 4 · Testing Library · jsdom** | 51 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
+| Testing | **Vitest 4 · Testing Library · jsdom** | 69 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
 
 ### 🏗 Architecture
 
@@ -132,12 +133,15 @@ pnpm dev
 Or start the whole stack at once with `docker compose up -d --build` and visit `http://localhost` through the Nginx entry.
 
 End-to-end flows enabled in real mode:
-- **Login**: `/login` calls `POST /api/auth/login` for a real JWT and surfaces backend errors (never writes a fake token).
+- **Sign in / Register**: `/login` offers password sign-in and account creation tabs; signing in calls `POST /api/auth/login` for a real JWT, while registering calls `POST /api/auth/register` then automatically signs in to obtain the JWT (backend errors are surfaced, never a fake token).
 - **Create & import**: `/create` calls `POST /api/projects`, uploads chosen media via presigned URLs + `confirm` (and triggers `/generate` when assets exist). Imports inside the editor's left library upload straight to the current project.
 - **Edit & save**: `/editor/:projectId` loads the project's metadata and latest timeline from the backend (or an empty skeleton for new projects — never demo clips). Local edits and applied proposals auto-save with a 1.5s debounce as new timeline versions, or save immediately via the top-bar status / `Ctrl/⌘+S`.
 - **Confirm-first AI proposals (true token streaming)**: real-mode chat sends `dryRun: true` over SSE. The backend opens a native streaming request to OpenAI `/chat/completions` (`stream: true`) or Anthropic `/v1/messages` (`stream: true`), incrementally extracts just the natural-language `message` string from the model's JSON stream and emits `delta` events as tokens arrive (no fake post-inference slicing, no raw JSON ops leaked into chat). Once complete, it validates `operations` with dry-run and emits `result`; client disconnects cancel the upstream model request.
 - **Real home drafts**: in real mode the home page calls `GET /api/projects` and renders real projects (duration, aspect ratio, updated time), opening `/editor/:id` on click. The “continue” banner opens the most recently updated project, with empty-state CTA and retry on error.
 - **Real export & multi-container download**: export saves the latest timeline snapshot first, converts the resolution tier and canvas aspect ratio into exact even pixel dimensions, and submits the chosen container (`mp4` / `mov` / `webm`) plus quality (`high` / `mid` / `low`) to `POST /render`. Finished files download via the JWT-authenticated `GET /api/renders/:id/download` proxy with matching file extensions (e.g. `WeaveClip-12-9.webm`).
+- **Real 4-act outline**: clicking Generate Outline on `/create` calls authenticated `POST /api/ai/outline`. With an LLM key it returns 4 LLM-authored acts (title, summary, visual notes, duration allocation); without a key it returns prompt-derived heuristic acts explicitly tagged `source: "heuristic"`. Failures show an inline error instead of faking success.
+- **`/generate` options, progress & auto captions/music**: `/generate` accepts `aspectRatio`, `durationSec`, `autoCaption` and `autoMusic`. Before planning, the server transcribes video/audio assets missing transcripts (saving `Analysis.transcript` and feeding transcripts into asset summaries for the LLM), then maps transcript segments onto placed clips by `trimIn` and `speed` into a non-overlapping caption track, applies the chosen canvas ratio, and adds a low-volume BGM track when an audio asset is available. The editor shows a generation status banner and auto-loads the new timeline on completion (or offers a one-click Load button if the user edited meanwhile).
+- **Asset analysis & real `<video>` preview**: the editor AI panel runs `POST /analyze` and polls `GET /analysis`, showing scene/segment counts and Vision highlight timestamps with one-click highlight insert and transcript-to-captions. The preview stage pulls media through authenticated `GET /api/assets/:id/stream` and plays real `<video>` streams synchronized to the playhead, playback state and rate, alongside PiP overlays and audio tracks.
 - **Lossless parameter persistence**: inspector scale, position, rotation, opacity, in/out animations, voice denoise, optical-flow interpolation, keep-pitch, chroma-key (including key color) and caption styles (size/color/position/font) are persisted in DSL `params` / `style` and fully restored on reload.
 
 #### Elements actually composited by the render compiler
@@ -210,7 +214,7 @@ pnpm build
 pnpm run check:i18n
 ```
 
-Current frontend status: **11 test files, 51 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
+Current frontend status: **12 test files, 69 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
 
 Backend gates and real FFmpeg end-to-end render checks (run under `server/`):
 
@@ -230,7 +234,9 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] Token-level LLM streaming in `/chat` SSE (native OpenAI/Anthropic streams + incremental `message` extraction + context cancellation)
 - [x] PiP overlay compositing, original-audio + multi-track mixing, styled ASS subtitles and `mp4`/`mov`/`webm` exports
 - [x] Inspector visual/audio/speed/cutout parameters persisted losslessly and rendered by FFmpeg
-- [ ] `<video>` multi-source synced decoding or WebCodecs frame-accurate preview (preview currently composites asset thumbnails with transform parameters; final output is rendered by FFmpeg)
+- [x] Real `<video>` multi-source synchronized decoding in preview (streamed via `/api/assets/:id/stream`, aligned to playhead and `trimIn`/`speed`; optical-flow interpolation and cross-track transition blending still follow FFmpeg output)
+- [x] Real LLM 4-act outline on `/create`, `/generate` parameter passthrough with ASR captions/BGM, and editor generation progress tracking with auto-refresh
+- [x] Editor asset insights panel (one-click highlight insert and transcript captions), WebSocket export progress and sign-up tab
 - [ ] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts
 - [ ] Custom filter/transition plugins and cloud template collaboration
 

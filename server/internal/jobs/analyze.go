@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"time"
 
 	"github.com/weaveclip/server/internal/ai"
@@ -131,16 +130,25 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 	out := map[string]any{"assetId": asset.ID, "status": "processed"}
 	analysis := map[string]any{"processedAt": time.Now().UTC().Format(time.RFC3339)}
 
-	if asset.Type != "video" {
+	if asset.Type != "video" && asset.Type != "audio" {
 		analysis["status"] = "skipped"
-		analysis["reason"] = "only video assets are analyzed"
+		analysis["reason"] = "only video/audio assets are analyzed"
 		out["status"] = "skipped"
 		d.saveAnalysis(asset, analysis)
 		return out
 	}
-	if !d.ToolsOK {
+	// 纯音频转写无需 ffmpeg 场景检测/抽帧：仅在非音频素材或无 ASR 可用性时跳过
+	if !d.ToolsOK && asset.Type != "audio" {
 		analysis["status"] = "skipped"
 		analysis["reason"] = "ffmpeg/ffprobe not available"
+		out["status"] = "skipped"
+		d.saveAnalysis(asset, analysis)
+		return out
+	}
+	if asset.Type == "audio" && !media.WhisperAvailable(d.WhisperAPIKey) {
+		analysis["status"] = "skipped"
+		analysis["transcriptStatus"] = "whisper not available"
+		analysis["reason"] = "whisper not available"
 		out["status"] = "skipped"
 		d.saveAnalysis(asset, analysis)
 		return out
@@ -156,29 +164,34 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 	}
 	defer cleanup()
 
-	// 1) 场景检测
-	scenes, sceneErr := media.DetectScenes(ctx, d.Tools, local)
-	if sceneErr != nil {
-		analysis["scenesError"] = sceneErr.Error()
-	} else {
-		analysis["scenes"] = scenes
-		analysis["clipsAnalyzed"] = len(scenes)
+	// 1) 场景检测（仅视频）
+	if asset.Type == "video" {
+		scenes, sceneErr := media.DetectScenes(ctx, d.Tools, local)
+		if sceneErr != nil {
+			analysis["scenesError"] = sceneErr.Error()
+		} else {
+			analysis["scenes"] = scenes
+			analysis["clipsAnalyzed"] = len(scenes)
+		}
 	}
 
-	// 2) Whisper ASR（工具存在时）
-	if whisperPath, err := exec.LookPath("whisper"); err == nil {
-		transcript, asrErr := media.Transcribe(ctx, whisperPath, local)
-		if asrErr != nil {
+	// 2) Whisper ASR（本地 whisper CLI 优先，否则 OpenAI 兼容 Whisper API）
+	if transcript, asrErr := media.TranscribeAuto(ctx, local, d.WhisperAPIKey, d.WhisperBaseURL); asrErr != nil {
+		if errors.Is(asrErr, media.ErrWhisperUnavailable) {
+			analysis["transcriptStatus"] = "whisper not available"
+		} else {
 			analysis["transcriptError"] = asrErr.Error()
-		} else if transcript != nil {
-			analysis["transcript"] = transcript
 		}
-	} else {
-		analysis["transcriptStatus"] = "whisper not available"
+	} else if transcript != nil {
+		analysis["transcript"] = transcript
 	}
 
 	// 3) Vision 分析（多模态 LLM 可用时）：抽帧 → 结构化内容理解
-	if d.Vision == nil {
+	if asset.Type != "video" {
+		analysis["visionStatus"] = "skipped for audio"
+	} else if !d.ToolsOK {
+		analysis["visionStatus"] = "skipped (ffmpeg unavailable)"
+	} else if d.Vision == nil {
 		analysis["visionStatus"] = "not configured"
 	} else if visionErr := d.runVision(ctx, local, asset, analysis); visionErr != nil {
 		analysis["visionStatus"] = "failed"

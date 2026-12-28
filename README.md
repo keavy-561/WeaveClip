@@ -55,11 +55,12 @@ WeaveClip（织影）是一个 **AI Native 视频剪辑工作台**。专业五�
 | --- | --- | --- |
 | **AI 织剪副驾（assistant-ui）** | ✅ 真模型流式 | 基于 `@assistant-ui/react` 与自定义 `ChatModelAdapter`；Real 模式调用 OpenAI 或 Anthropic 原生流式接口逐 token 推理，服务端从模型 JSON 流中实时提取自然语言回复下发 `delta`，确认修改单后才落库 |
 | **修改单预览 / 应用 / 撤销** | ✅ 闭环可用 | 预览时时间轴高亮受影响片段而不改动正式 DSL；应用后生成原生 `EditingOperation`，支持一键回退本次修改或 `Ctrl/⌘Z` |
-| **五区专业编辑器** | ✅ 可用 | 顶栏（撤销/重做/磁吸/品牌库/导出）· 左侧 9 类工具面板 · 16:9 / 9:16 / 1:1 预览台（rAF 时钟播放、字幕/PiP 叠加）· 右侧五 Tab 参数检查器 |
+| **五区专业编辑器** | ✅ 可用 | 顶栏（撤销/重做/磁吸/品牌库/导出）· 左侧 9 类工具面板 · 16:9 / 9:16 / 1:1 预览台（rAF 时钟 + 真实 `<video>` 多轨同步解码预览，按 `trimIn`/`speed` 逐帧对齐，叠加参数与字幕实时生效）· 右侧五 Tab 参数检查器 |
 | **多轨时间轴** | ✅ 交互完整 | T1 字幕 / V2 画中画 / V1 主视频 / A1 配乐；Pointer 拖拽移动、左右边缘修剪、相邻边缘磁吸、播放头点击/拖动定位、删除自动压实 |
-| **首页 / 草稿箱 & AI 创作引导** | ✅ 可用 | 草稿搜索与筛选、一句话需求直通创作页、4 幕叙事大纲预览、画幅/风格/自动字幕开关 |
+| **首页 / 草稿箱 & AI 创作引导** | ✅ 全链路打通 | 草稿搜索与筛选；创作页 4 幕大纲调用真实 `POST /api/ai/outline`（配模型 Key 时走真实 LLM，未配 Key 时明确标注启发式规则）；`/generate` 透传画幅、目标时长与自动字幕/自动配乐开关，编辑器后台追踪生成进度并在完成后自动加载新时间线 |
 | **品牌库** | ✅ 可用 | 自定义品牌色实时写入 Tailwind v4 CSS Token `--color-weave-teal` |
-| **多格式导出抽屉** | ✅ 真实 FFmpeg 出片 | 支持 MP4 / MOV / WebM 三种封装与高中低三档画质，导出前自动保存最新时间线，完成后按格式后缀经 JWT 鉴权代理下载成片 |
+| **素材洞察与自动字幕** | ✅ 闭环可用 | 编辑器 AI 面板一键触发 `/analyze`（场景切换、本地 Whisper 或 Whisper API 转写、Vision 高光识别），实时展示进度与高光点；支持单点插入高光片段（可撤销）与一键把转写对齐生成字幕轨（自动避让重叠） |
+| **多格式导出抽屉** | ✅ 真实 FFmpeg 出片 | 支持 MP4 / MOV / WebM 三种封装与高中低三档画质，导出前自动保存最新时间线；进度接入 `/ws/render/:id` WebSocket 实时推送并以 HTTP 轮询兜底，完成后经 JWT 鉴权代理下载成片 |
 | **Go 剪辑与渲染后端** | ✅ 全要素合成 | DSL → FFmpeg `filter_complex` 纯函数编译：主轨变速/调色/位移缩放旋转/空隙黑场/转场、画中画叠加与色度键抠像、原声+多路配乐混音（变速/保调/降噪/音量）、带样式 ASS 中文字幕烧录；支持 Whisper API 转写与 Vision 分析 |
 
 ### 🛠 前端技术栈
@@ -132,8 +133,11 @@ pnpm dev
 也可以一键全栈启动：`docker compose up -d --build`，然后通过 Nginx 入口 `http://localhost` 访问。
 
 真实模式已打通的主链路：
-- **登录**：`/login` 调用 `POST /api/auth/login` 获取真实 JWT（失败展示后端错误，不写入假 token）。
-- **创建与导入**：`/create` 真实调用 `POST /api/projects` 创建项目、预签名直传所选素材并 `confirm` 确认（有素材时自动触发 `/generate`）；编辑器左侧导入素材同样直传到当前项目。
+- **登录 / 注册**：`/login` 提供密码登录与创建新账号双 Tab；登录调用 `POST /api/auth/login` 获取真实 JWT，注册调用 `POST /api/auth/register` 成功后自动登录换取 JWT（失败展示后端错误，不写入假 token）。
+- **创建与导入**：`/create` 真实调用 `POST /api/projects` 创建项目、预签名直传所选素材并 `confirm` 确认（有素材时自动触发 `/generate` 并把 `generationId` 存入会话）；编辑器左侧导入素材同样直传到当前项目。
+- **四幕大纲真实生成**：`/create` 点击“生成大纲”调用鉴权接口 `POST /api/ai/outline`；配置 LLM Key 时返回模型生成的 4 幕标题、摘要、画面建议与时长分配，未配 Key 时返回由用户 prompt 推导的启发式四幕并明确标注 `source: "heuristic"`，接口报错如实展示不静默伪造。
+- **一键生成进度与自动字幕/配乐**：`/generate` 接收 `aspectRatio`、`durationSec`、`autoCaption`、`autoMusic`；后端在生成前对缺失转写的音视频素材自动补齐 ASR（`Analysis.transcript` 落库，并作为上下文输入给规划模型），生成后按素材片段的 `trimIn` 与 `speed` 把时间线映射为不重叠的 `text` 字幕轨、按画幅设置画布尺寸，并在存在音频素材且开启自动配乐时添加低音量 BGM 轨。编辑器顶部实时展示生成状态，完成且用户未做手动改动时自动加载新时间线（若用户已手动编辑则提供一键“加载 AI 成片”按钮防覆盖）。
+- **素材分析与预览台真实播放**：左侧 AI 面板“素材理解与语音字幕”模块可发起 `POST /analyze` 并轮询 `GET /analysis` 进度，展示镜头数、转写语句数与 Vision 高光时间戳，支持一键插入高光片段与把转写映射成字幕。预览台对音视频素材经 `GET /api/assets/:id/stream`（鉴权代理，规避容器内网 MinIO 地址不可达）拉流并用 `<video>` 按播放头、播放态、倍速同步解码播放，同时支持字幕、画中画与音频轨预览。
 - **编辑与保存**：`/editor/:projectId` 从后端加载项目信息与最新时间线（无时间线时创建空白骨架而非示例片段）；编辑和应用 AI 修改单后 **1.5s 防抖自动保存**为后端新时间线版本，也可点击顶栏状态或按 `Ctrl/⌘+S` 立即保存。
 - **AI 修改单确认后生效（真 token 流式 SSE）**：Real 模式下 AI 对话携带 `dryRun: true` 走 SSE 接口。后端直连 OpenAI `/chat/completions`（`stream: true`）或 Anthropic `/v1/messages`（`stream: true`）逐 token 读取推理流，用增量 JSON 字符串解析器实时提取 `message` 字段文字推给前端（不再等推理完再假分片，也不把原始 JSON 操作体刷给用户），完整 JSON 收齐后解析 `operations` 执行 dryRun 校验并下发 `result`；客户端断开连接会立即取消上游模型请求。
 - **首页真实草稿箱**：Real 模式下首页调用 `GET /api/projects` 展示真实项目（封面占位、时长、画幅、更新时间），点击卡片进入对应 `/editor/:id`；“继续上次创作”指向最近更新的真实项目，并提供空草稿引导与加载失败重试。
@@ -210,7 +214,7 @@ pnpm build
 pnpm run check:i18n
 ```
 
-当前前端测试状态：**11 个测试文件、51 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。
+当前前端测试状态：**12 个测试文件、69 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。
 
 后端在 `server/` 下运行门禁与真实出片测试：
 
@@ -230,7 +234,9 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] LLM 推理 token 级流式接入 `/chat` SSE（OpenAI / Anthropic 原生流式读取 + 增量提取 `message` 字段，请求上下文取消传播）
 - [x] 画中画叠加合成、原声与多轨混音、带样式 ASS 字幕与 `mp4`/`mov`/`webm` 多封装导出
 - [x] 检查器全部视觉/音频/变速/抠像参数真实落库并由 FFmpeg 渲染生效
-- [ ] 预览阶段接入 `<video>` 多源同步解码或 WebCodecs 帧精确渲染（当前预览以素材缩略图与参数叠加预览为主，最终画面以 FFmpeg 出片为准）
+- [x] 预览台接入真实 `<video>` 多轨同步解码播放（经 `/api/assets/:id/stream` 拉流，按 `trimIn`/`speed` 对齐播放头与倍速；光流补帧与跨轨转场逐帧混合仍以 FFmpeg 出片为准）
+- [x] 创作页真实 LLM 四幕大纲、`/generate` 参数透传与 ASR 自动字幕/配乐轨、编辑器 `/generate` 进度追踪与完成自动刷新
+- [x] 编辑器素材分析面板（高光一键插入、转写一键上字幕）、导出 WebSocket 实时进度与登录页注册入口
 - [ ] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪
 - [ ] 自定义滤镜/转场插件与云端模板协作
 
