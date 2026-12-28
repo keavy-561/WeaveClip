@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/weaveclip/server/internal/model"
 	"github.com/weaveclip/server/internal/queue"
@@ -26,8 +28,9 @@ func NewRenderService(renders repository.RenderRepository, projects ProjectFinde
 }
 
 // StartRender 取项目最新时间线创建渲染任务并入队。
-func (s *RenderService) StartRender(projectID, userID uint, format, resolution string, fps int) (*model.Render, error) {
-	if _, err := s.projects.GetProject(projectID, userID); err != nil {
+func (s *RenderService) StartRender(projectID, userID uint, _ string, resolution string, fps int) (*model.Render, error) {
+	proj, err := s.projects.GetProject(projectID, userID)
+	if err != nil {
 		return nil, ErrProjectNotFound
 	}
 	latest, err := s.timelines.GetLatest(projectID, userID)
@@ -37,12 +40,9 @@ func (s *RenderService) StartRender(projectID, userID uint, format, resolution s
 		}
 		return nil, err
 	}
-	if format == "" {
-		format = "mp4"
-	}
-	if resolution == "" {
-		resolution = "1080x1920"
-	}
+	// 编译器统一产出 H.264 MP4，避免前端选择 mov/webm 时标签与实际编码不一致（入参 format 忽略）
+	format := "mp4"
+	resolution = resolveRenderResolution(resolution, latest.TimelineJSON, proj.AspectRatio)
 	if fps <= 0 {
 		fps = 30
 	}
@@ -105,4 +105,81 @@ func (s *RenderService) LoadTimelineJSON(projectID uint, version int) (json.RawM
 		return nil, err
 	}
 	return json.RawMessage(timeline.TimelineJSON), nil
+}
+
+// resolveRenderResolution 把清晰度档位（720p/1080p/2160p）或 WxH 字符串解析为偶数像素 WxH，
+// 档位模式按项目时间线画布（或项目画幅）宽高比计算短边，避免把横屏项目渲染成默认竖屏。
+func resolveRenderResolution(resolution string, timelineJSON []byte, aspectRatio string) string {
+	type dims struct{ w, h float64 }
+	canvas := dims{}
+	var raw struct {
+		Width  float64 `json:"width"`
+		Height float64 `json:"height"`
+		Canvas struct {
+			Width  float64 `json:"width"`
+			Height float64 `json:"height"`
+		} `json:"canvas"`
+	}
+	if json.Unmarshal(timelineJSON, &raw) == nil {
+		cw, ch := raw.Canvas.Width, raw.Canvas.Height
+		if cw <= 0 || ch <= 0 {
+			cw, ch = raw.Width, raw.Height
+		}
+		if cw > 0 && ch > 0 {
+			canvas = dims{cw, ch}
+		}
+	}
+	ratio := 16.0 / 9.0
+	if canvas.w > 0 && canvas.h > 0 {
+		ratio = canvas.w / canvas.h
+	} else {
+		switch aspectRatio {
+		case "9:16":
+			ratio = 9.0 / 16.0
+		case "1:1":
+			ratio = 1
+		case "4:3":
+			ratio = 4.0 / 3.0
+		}
+	}
+
+	// 显式 WxH 直接采用（规整为正偶数）
+	res := strings.TrimSpace(strings.ToLower(resolution))
+	if wStr, hStr, ok := strings.Cut(res, "x"); ok {
+		w, e1 := strconv.Atoi(wStr)
+		h, e2 := strconv.Atoi(hStr)
+		if e1 == nil && e2 == nil && w >= 16 && h >= 16 && w <= 7680 && h <= 7680 {
+			if w%2 != 0 {
+				w++
+			}
+			if h%2 != 0 {
+				h++
+			}
+			return fmt.Sprintf("%dx%d", w, h)
+		}
+	}
+
+	shortSide := 1080.0
+	switch res {
+	case "720p", "hd":
+		shortSide = 720
+	case "2160p", "4k", "uhd":
+		shortSide = 2160
+	}
+	var w, h float64
+	if ratio >= 1 {
+		h = shortSide
+		w = shortSide * ratio
+	} else {
+		w = shortSide
+		h = shortSide / ratio
+	}
+	wi, hi := int(w), int(h)
+	if wi%2 != 0 {
+		wi++
+	}
+	if hi%2 != 0 {
+		hi++
+	}
+	return fmt.Sprintf("%dx%d", wi, hi)
 }

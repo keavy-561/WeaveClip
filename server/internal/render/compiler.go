@@ -4,6 +4,7 @@ package render
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -34,9 +35,9 @@ var xfadeTransitions = map[string]bool{
 
 // Plan 编译产物：按序执行的命令 + 副产物文件内容。
 type Plan struct {
-	Steps     []Step `json:"steps"`
-	Output    string `json:"output"`    // 最终产物路径
-	Subtitles string `json:"subtitles"` // SRT 内容（有时间轴字幕时非空）
+	Steps        []Step `json:"steps"`
+	Output       string `json:"output"`    // 最终产物路径
+	Subtitles    string `json:"subtitles"` // SRT 内容（有时间轴字幕时非空）
 	SubtitleFile string `json:"subtitleFile,omitempty"`
 }
 
@@ -110,15 +111,8 @@ func Compile(dsl *ai.DSLTimeline, assetFiles map[string]string, opt Options) (*P
 		filters = append(filters,
 			fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", opt.Width, opt.Height, opt.Width, opt.Height),
 			fmt.Sprintf("fps=%d", opt.FPS))
-		if clip.Brightness != nil || clip.Contrast != nil {
-			eq := "eq"
-			if clip.Brightness != nil {
-				eq += fmt.Sprintf(":brightness=%.3f", *clip.Brightness)
-			}
-			if clip.Contrast != nil {
-				eq += fmt.Sprintf(":contrast=%.3f", *clip.Contrast)
-			}
-			filters = append(filters, eq)
+		if eqStr := buildEqFilter(clip.Brightness, clip.Contrast); eqStr != "" {
+			filters = append(filters, eqStr)
 		}
 		chain = append(chain, fmt.Sprintf("[%d:v]%s[v%d]", i, strings.Join(filters, ","), i))
 	}
@@ -268,8 +262,66 @@ func collectCaptions(dsl *ai.DSLTimeline) []Caption {
 	return captions
 }
 
+// firstVideoTrack 选择主视频轨：优先带非空片段的 v1-main；否则取时间轴总时长最长的非空视频轨。
+// 避免前端轨道顺序里 PiP 小窗轨（如 v2-pip）排在前面时被误当成正片渲染。
 func firstVideoTrack(dsl *ai.DSLTimeline) *ai.DSLTrack {
-	return firstTrackOfType(dsl, "video")
+	var best *ai.DSLTrack
+	var bestDur float64
+	for ti := range dsl.Tracks {
+		t := &dsl.Tracks[ti]
+		if t.Type != "video" || len(t.Clips) == 0 {
+			continue
+		}
+		var sum float64
+		for _, c := range t.Clips {
+			sum += c.End - c.Start
+		}
+		if t.ID == "v1-main" {
+			return t
+		}
+		if best == nil || sum > bestDur {
+			best, bestDur = t, sum
+		}
+	}
+	return best
+}
+
+// buildEqFilter 把前端亮度/对比度（百分比偏移，0 为中性）换算为 FFmpeg eq 滤镜量纲
+// （brightness ∈ [-1,1]，contrast ∈ (0,10]，中性 1.0）。兼容已按 ffmpeg 量纲传入的浮点值。
+func buildEqFilter(brightness, contrast *float64) string {
+	if brightness == nil && contrast == nil {
+		return ""
+	}
+	parts := []string{"eq"}
+	if brightness != nil {
+		b := *brightness
+		if math.Abs(b) > 1 {
+			b = b / 100.0
+		}
+		if b < -1 {
+			b = -1
+		} else if b > 1 {
+			b = 1
+		}
+		parts = append(parts, fmt.Sprintf("brightness=%.3f", b))
+	}
+	if contrast != nil {
+		c := *contrast
+		if c < 0 || c > 10 {
+			// 前端百分比偏移（如 -8 表示 -8%）→ 0.92；26 → 1.26
+			c = 1 + c/100.0
+		}
+		if c < 0.01 {
+			c = 0.01
+		} else if c > 10 {
+			c = 10
+		}
+		parts = append(parts, fmt.Sprintf("contrast=%.3f", c))
+	}
+	if len(parts) == 1 {
+		return ""
+	}
+	return parts[0] + "=" + strings.Join(parts[1:], ":")
 }
 
 func firstTrackOfType(dsl *ai.DSLTimeline, typ string) *ai.DSLTrack {
@@ -292,7 +344,11 @@ func hasTransitions(clips []ai.DSLClip) bool {
 
 func clipRange(clip *ai.DSLClip) (trimIn, dur float64) {
 	trimIn = clip.TrimIn
-	dur = clip.End - clip.Start
+	speed := clip.Speed
+	if speed <= 0 {
+		speed = 1
+	}
+	dur = (clip.End - clip.Start) * speed
 	if clip.TrimOut > trimIn {
 		dur = clip.TrimOut - trimIn
 	}

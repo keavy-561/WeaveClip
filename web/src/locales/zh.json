@@ -41,7 +41,10 @@
     "templatesTitle": "灵感模板",
     "templatesSub": "选一个节奏模板，再用一句话改成你的风格",
     "usersUnit": "人使用",
-    "emptySearch": "没有找到匹配的草稿，换个关键词试试"
+    "emptySearch": "没有找到匹配的草稿，换个关键词试试",
+    "emptyDrafts": "还没有云端草稿，点击「新建草稿」开始第一个 AI 视频",
+    "retry": "重试",
+    "draftsLoadFailed": "草稿列表加载失败"
   },
   "create": {
     "badge": "AI 创作引导",
@@ -232,7 +235,10 @@
       "download": "下载演示预览图",
       "failed": "渲染任务失败，请重试",
       "realNotice": "真实模式：任务已提交后端 FFmpeg 渲染队列，完成后可直接下载成片。",
-      "downloadVideo": "下载成片视频"
+      "downloadVideo": "下载成片视频",
+      "mp4Only": "真实渲染引擎输出 H.264 编码的 MP4 成片",
+      "savingTimeline": "正在保存最新时间线…",
+      "timelineSaveFailed": "导出前保存时间线失败"
     },
     "brand": {
       "title": "品牌库",

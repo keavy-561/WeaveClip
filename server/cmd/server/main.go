@@ -277,6 +277,7 @@ func main() {
 		api.DELETE("/assets/:id", middleware.Auth(), assetHandler.Delete)
 		api.GET("/generations/:id", middleware.Auth(), generateHandler.Get)
 		api.GET("/renders/:id", middleware.Auth(), renderHandler.Get)
+		api.GET("/renders/:id/download", middleware.Auth(), renderHandler.Download)
 	}
 
 	// WebSocket 渲染进度（D2 裁定路径）

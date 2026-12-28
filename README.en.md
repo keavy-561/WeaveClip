@@ -53,7 +53,7 @@
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| **AI co-pilot (assistant-ui)** | ✅ Mock + Real | Built on `@assistant-ui/react` primitives and a custom `ChatModelAdapter`; in real mode requests non-persisting suggestions via `/chat` with `dryRun: true` and applies them only on confirmation |
+| **AI co-pilot (assistant-ui)** | ✅ Mock + Real | Built on `@assistant-ui/react` primitives and a custom `ChatModelAdapter`; in real mode streams non-persisting suggestions over `/chat` SSE with `dryRun: true` and applies them only after confirmation |
 | **Proposal preview / apply / undo** | ✅ Complete loop | Preview highlights affected clips without touching the formal DSL; applying emits native `EditingOperation`s and supports one-click revert or `Ctrl/⌘Z` |
 | **Five-zone pro editor** | ✅ Usable | Top bar (undo/redo, snapping, Brand Kit, export) · 9 left tool panels · 16:9 / 9:16 / 1:1 preview stage (rAF playback clock, subtitle/PiP overlays) · 5-tab inspector |
 | **Multi-track timeline** | ✅ Full interaction | T1 captions / V2 picture-in-picture / V1 main video / A1 music; pointer drag, edge trimming, magnetic snapping, playhead click/drag, auto-compacting delete |
@@ -135,7 +135,9 @@ End-to-end flows enabled in real mode:
 - **Login**: `/login` calls `POST /api/auth/login` for a real JWT and surfaces backend errors (never writes a fake token).
 - **Create & import**: `/create` calls `POST /api/projects`, uploads chosen media via presigned URLs + `confirm` (and triggers `/generate` when assets exist). Imports inside the editor's left library upload straight to the current project.
 - **Edit & save**: `/editor/:projectId` loads the project's metadata and latest timeline from the backend (or an empty skeleton for new projects — never demo clips). Local edits and applied proposals auto-save with a 1.5s debounce as new timeline versions, or save immediately via the top-bar status / `Ctrl/⌘+S`.
-- **Confirm-first AI proposals**: real-mode chat sends `dryRun: true` so the server validates and returns operations without persisting them; they are written to the timeline and saved only after the user applies the proposal.
+- **Confirm-first AI proposals (SSE streaming)**: real-mode chat sends `dryRun: true` over SSE (`status` / `delta` / `result` / `done` events with progressive text rendering, and automatic JSON fallback if a proxy strips SSE). The server validates without persisting; operations are saved only after the user previews and applies the proposal.
+- **Real home drafts**: in real mode the home page calls `GET /api/projects` and renders real projects (duration, aspect ratio, updated time), opening `/editor/:id` on click. The “continue” banner opens the most recently updated project, with empty-state CTA and retry on error.
+- **Real export & reliable download**: export saves the latest timeline snapshot first, converts the chosen quality tier and canvas aspect ratio into exact even pixel dimensions (e.g. `1920x1080` for 16:9, `1080x1920` for 9:16), locks `mp4` to match the H.264 encoder, and polls `POST /render`. Finished renders are downloaded via a JWT-authenticated backend proxy stream `GET /api/renders/:id/download` (avoiding unreachable internal MinIO URLs and CORS issues). The compiler selects the main video track (not PiP) and maps percentage brightness/contrast to FFmpeg `eq` ranges.
 
 ### ⌨️ Editor Shortcuts
 
@@ -191,7 +193,8 @@ Current status: **6 test files, 20 tests passing**; build with strict `tsc -b` t
 - [x] DSL → FFmpeg render compiler (subtitle generation, transition injection allow-list)
 - [x] Scene detection, optional Whisper transcription and Vision frame analysis pipeline
 - [x] **UI 2.0 redesign**: deep graphite visual system, assistant-ui co-pilot, previewable/undoable proposals, interactive multi-track timeline
-- [ ] Gin SSE true streaming for `/chat` with tool-call events (the UI already renders streams; Mock streams locally, the real endpoint is single-shot today)
+- [ ] Token-level LLM streaming inside `/chat` SSE (the endpoint already streams `delta`/`result`/`done` over SSE with progressive UI rendering, chunked after model completion)
+- [ ] PiP overlay compositing and `mov`/`webm` container outputs (current render compiles the main video track + SRT subtitles + background music to MP4)
 - [ ] `<video>` multi-source synced decoding or WebCodecs frame-accurate preview (currently keyframe preview)
 - [ ] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts
 - [ ] Custom filter/transition plugins and cloud template collaboration

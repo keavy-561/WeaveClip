@@ -42,7 +42,13 @@ export interface ChatRequest {
   selectedClipId?: string | null;
   /** 为 true 时后端只生成并校验操作，不落库，待用户确认修改单后再 PUT 保存 */
   dryRun?: boolean;
+  /** 为 true 时后端以 SSE 流式返回回复分片与修改操作 */
+  stream?: boolean;
 }
+
+export type ChatStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'result'; reply: string; rawOperations: unknown[] };
 
 /** 对齐后端 POST /api/projects/:id/chat 响应（工单 B13 契约） */
 export interface ChatResponse {

@@ -73,6 +73,15 @@ func (s *MinioStorage) PresignPut(ctx context.Context, key string, expiry time.D
 	return u.String(), nil
 }
 
+// Get 打开 MinIO 对象读取流（服务端代理下载用）。
+func (s *MinioStorage) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get object %s: %w", key, err)
+	}
+	return obj, nil
+}
+
 func (s *MinioStorage) PresignGet(ctx context.Context, key string, expiry time.Duration) (string, error) {
 	u, err := s.client.PresignedGetObject(ctx, s.bucket, key, expiry, url.Values{})
 	if err != nil {

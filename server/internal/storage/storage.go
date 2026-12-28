@@ -16,7 +16,7 @@ var ErrNotFound = errors.New("storage: object not found")
 
 // Storage 对象存储抽象：presign 直传 / 存在性校验 / 受控读写。
 // S3/MinIO 由 minioStorage 实现，本地磁盘由 localDiskStorage 实现
-//（MOCK_MODE 与单测用，同时提供 /api/mock-storage 回环端点）。
+// （MOCK_MODE 与单测用，同时提供 /api/mock-storage 回环端点）。
 type Storage interface {
 	// PresignPut 生成直传 PUT URL（有效期 expiry）。
 	PresignPut(ctx context.Context, key string, expiry time.Duration) (string, error)
@@ -24,6 +24,8 @@ type Storage interface {
 	PresignGet(ctx context.Context, key string, expiry time.Duration) (string, error)
 	// Exists 返回对象是否存在及其大小（字节）。
 	Exists(ctx context.Context, key string) (bool, int64, error)
+	// Get 打开对象读取流（服务端代理下载用；调用方负责 Close）。
+	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	// Put 写入对象（缩略图、渲染产物等服务端产物）。
 	Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error
 	// Delete 删除对象（素材删除时清理）。
@@ -131,6 +133,22 @@ func (s *LocalDiskStorage) Ping(_ context.Context) error {
 	}
 	_ = os.Remove(probe)
 	return nil
+}
+
+// Get 打开本地磁盘对象读取流。
+func (s *LocalDiskStorage) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return f, nil
 }
 
 // Root 暴露根目录（mock 存储回环端点使用）。

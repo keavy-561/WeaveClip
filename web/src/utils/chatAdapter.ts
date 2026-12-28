@@ -204,14 +204,26 @@ export function createWeaveChatAdapter(getContext: () => { projectId?: string; l
 
       try {
         // dryRun: true —— 后端只返回修改建议不提前落库，由用户点击“应用到时间轴”后才写正式时间线
-        const raw = (await chatService.send(projectId, {
-          message: prompt,
-          selectedClipId: store.selectedClipId,
-          dryRun: true,
-        })) as unknown as Record<string, unknown>;
-        const envelope = (raw?.data as Record<string, unknown> | undefined) || raw;
-        const reply = String(envelope?.message || (isZh ? '已完成时间线分析。' : 'Timeline analyzed.'));
-        const ops = normalizeBackendOperations(Array.isArray(envelope?.operations) ? envelope.operations : [], store.dsl);
+        // 传输上消费 SSE 增量分片，让回复逐字实时显示；无操作则只输出文本
+        let replyAcc = '';
+        let finalReply = '';
+        let finalOps: unknown[] = [];
+        for await (const ev of chatService.streamChat(
+          projectId,
+          { message: prompt, selectedClipId: store.selectedClipId, dryRun: true },
+          abortSignal
+        )) {
+          if (abortSignal.aborted) return;
+          if (ev.type === 'delta') {
+            replyAcc += ev.text;
+            yield { content: [{ type: 'text' as const, text: replyAcc }] };
+          } else {
+            finalReply = ev.reply;
+            finalOps = ev.rawOperations;
+          }
+        }
+        const reply = finalReply || replyAcc || (isZh ? '已完成时间线分析。' : 'Timeline analyzed.');
+        const ops = normalizeBackendOperations(finalOps, store.dsl);
         let proposal: ProposalCardData | null = null;
         if (ops.length > 0) {
           proposal = {
@@ -225,6 +237,7 @@ export function createWeaveChatAdapter(getContext: () => { projectId?: string; l
         }
         yield {
           content: [
+            // 以最终完整回复为准：SSE 断流回退 JSON 时直接替换已收到的半截文本，避免重复拼接
             { type: 'text' as const, text: reply },
             ...(proposal ? [{ type: 'data' as const, name: TIMELINE_PROPOSAL_PART, data: proposal }] : []),
           ],

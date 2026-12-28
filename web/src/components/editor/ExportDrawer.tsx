@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Film, CheckCircle2, Download, Loader2, AlertCircle } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { useEditorStore } from '@/stores/editorStore';
 import { renderService } from '@/services/generateService';
+import { saveEditorTimeline } from '@/services/realWorkflow';
+import { resolveExportDimensions } from '@/utils/renderExport';
 import { isRealApiMode } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -12,6 +14,8 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const open = useEditorStore((s) => s.exportOpen);
   const setOpen = useEditorStore((s) => s.setExportOpen);
   const dsl = useEditorStore((s) => s.dsl);
+  const dslRef = useRef(dsl);
+  dslRef.current = dsl;
 
   const [format, setFormat] = useState('mp4');
   const [resolution, setResolution] = useState('1080p');
@@ -20,6 +24,9 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const [progress, setProgress] = useState(0);
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [renderId, setRenderId] = useState<string | null>(null);
+  const [downloadPath, setDownloadPath] = useState<string | null>(null);
+  const [savingFirst, setSavingFirst] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,6 +34,9 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       setProgress(0);
       setState('idle');
       setDownloadUrl(null);
+      setRenderId(null);
+      setDownloadPath(null);
+      setSavingFirst(false);
       setErrorMsg(null);
     }
   }, [open]);
@@ -47,8 +57,22 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
         setErrorMsg(typeof msg === 'string' && msg ? msg : t('editor.export.failed'));
         setState('error');
       };
-      renderService
-        .start(projectId, { format, resolution, fps })
+      const snapshotDsl = dslRef.current;
+      const backendResolution = resolveExportDimensions(resolution, snapshotDsl.width, snapshotDsl.height);
+      (async () => {
+        setSavingFirst(true);
+        try {
+          // 先把当前未落库编辑保存为最新时间线版本，避免渲染到 1.5s 防抖前的旧快照
+          await saveEditorTimeline(projectId, snapshotDsl, '导出前自动保存');
+        } catch (saveErr) {
+          fail(saveErr instanceof Error ? `${t('editor.export.timelineSaveFailed')}: ${saveErr.message}` : t('editor.export.timelineSaveFailed'));
+          setSavingFirst(false);
+          return;
+        }
+        setSavingFirst(false);
+        if (cancelled) return;
+        renderService
+        .start(projectId, { format: 'mp4', resolution: backendResolution, fps })
         .then((res: unknown) => {
           if (cancelled) return;
           const r = unwrap(res);
@@ -67,6 +91,8 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
               if (status === 'completed' || status === 'succeeded') {
                 setProgress(100);
                 setDownloadUrl(typeof st.downloadUrl === 'string' && st.downloadUrl ? st.downloadUrl : null);
+                if (typeof st.downloadPath === 'string' && st.downloadPath) setDownloadPath(st.downloadPath);
+                setRenderId(renderId);
                 setState('done');
                 if (timer) clearInterval(timer);
               } else if (status === 'failed' || status === 'error') {
@@ -78,6 +104,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           }, 1200);
         })
         .catch((err: unknown) => fail(err instanceof Error ? err.message : undefined));
+      })();
       return () => {
         cancelled = true;
         if (timer) clearInterval(timer);
@@ -99,7 +126,34 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
 
   if (!open) return null;
 
+  const openExternal = (url: string) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.click();
+  };
+
   const handleDownload = () => {
+    // 新后端返回同源代理下载路径：走携带 JWT 的 axios Blob 下载，避免内网 MinIO 地址不可达或鉴权丢失
+    if (isRealApiMode() && downloadPath && renderId) {
+      renderService
+        .download(renderId)
+        .then((blob) => {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `WeaveClip-${projectId}-${renderId}.mp4`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        })
+        .catch(() => {
+          if (downloadUrl) openExternal(downloadUrl);
+        });
+      return;
+    }
     const link = document.createElement('a');
     if (downloadUrl) {
       link.href = downloadUrl;
@@ -144,12 +198,26 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           <div>
             <label className="mb-2 block text-xs font-medium text-weave-txt2">{t('editor.export.format')}</label>
             <div className="grid grid-cols-3 gap-2">
-              {['mp4', 'mov', 'webm'].map((f) => (
-                <button key={f} type="button" onClick={() => setFormat(f)} className={cn('rounded-lg border py-2 font-mono text-xs uppercase cursor-pointer', format === f ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2')}>
-                  {f}
-                </button>
-              ))}
+              {['mp4', 'mov', 'webm'].map((f) => {
+                const unsupported = isRealApiMode() && f !== 'mp4';
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    disabled={unsupported}
+                    onClick={() => !unsupported && setFormat(f)}
+                    className={cn(
+                      'rounded-lg border py-2 font-mono text-xs uppercase cursor-pointer',
+                      format === f ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2',
+                      unsupported && 'cursor-not-allowed opacity-40'
+                    )}
+                  >
+                    {f}
+                  </button>
+                );
+              })}
             </div>
+            {isRealApiMode() && <p className="mt-1.5 text-[10.5px] text-weave-txt3">{t('editor.export.mp4Only')}</p>}
           </div>
 
           <div>
@@ -196,9 +264,9 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
               <div className="flex items-center justify-between text-xs">
                 <span className={cn('flex items-center gap-1.5', state === 'error' ? 'text-red-300' : 'text-weave-teal')}>
                   {state === 'error' ? <AlertCircle size={14} /> : state === 'done' ? <CheckCircle2 size={14} /> : <Loader2 size={14} className="animate-spin" />}
-                  {state === 'error' ? errorMsg || t('editor.export.failed') : state === 'done' ? t('editor.export.done') : t('editor.export.exporting')}
+                  {state === 'error' ? errorMsg || t('editor.export.failed') : state === 'done' ? t('editor.export.done') : savingFirst ? t('editor.export.savingTimeline') : t('editor.export.exporting')}
                 </span>
-                {state !== 'error' && <span className="font-mono font-semibold text-weave-txt">{progress}%</span>}
+  {state !== 'error' && !savingFirst && <span className="font-mono font-semibold text-weave-txt">{progress}%</span>}
               </div>
               {state !== 'error' && (
                 <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-black/40">
@@ -215,7 +283,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           {state === 'done' ? (
             <Button variant="default" className="w-full h-10" onClick={handleDownload} data-testid="export-download-btn">
               <Download size={15} />
-              {downloadUrl ? t('editor.export.downloadVideo') : t('editor.export.download')}
+              {downloadUrl || downloadPath ? t('editor.export.downloadVideo') : t('editor.export.download')}
             </Button>
           ) : (
             <Button variant="default" className="w-full h-10 text-sm" disabled={state === 'running'} onClick={() => setState('running')}>
