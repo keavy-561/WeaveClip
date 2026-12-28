@@ -158,8 +158,8 @@ export function InspectorPanel() {
         {selectedClip && tab === 'anim' && (
           <div className="space-y-3">
             {[
-              { title: t('editor.inspector.animIn'), items: [t('editor.inspector.animNone'), t('editor.inspector.animFade'), t('editor.inspector.animRise'), t('editor.inspector.animZoom')] },
-              { title: t('editor.inspector.animOut'), items: [t('editor.inspector.animNone'), t('editor.inspector.animFade'), t('editor.inspector.animZoom')] },
+              { field: 'animIn', title: t('editor.inspector.animIn'), items: [t('editor.inspector.animNone'), t('editor.inspector.animFade'), t('editor.inspector.animRise'), t('editor.inspector.animZoom')] },
+              { field: 'animOut', title: t('editor.inspector.animOut'), items: [t('editor.inspector.animNone'), t('editor.inspector.animFade'), t('editor.inspector.animZoom')] },
             ].map((group) => (
               <div key={group.title}>
                 <div className="mb-2 text-xs font-medium text-weave-txt2">{group.title}</div>
@@ -168,8 +168,8 @@ export function InspectorPanel() {
                     <button
                       key={it}
                       type="button"
-                      onClick={() => updateSelectedClip({ params: { ...selectedClip.params, animIn: it } }, group.title)}
-                      className={cn('rounded-lg border border-weave-line bg-weave-elev py-2.5 text-xs hover:border-weave-teal/50 cursor-pointer', selectedClip.params?.animIn === it && 'border-weave-teal text-weave-teal')}
+                      onClick={() => updateSelectedClip({ params: { ...selectedClip.params, [group.field]: it } }, group.title)}
+                      className={cn('rounded-lg border border-weave-line bg-weave-elev py-2.5 text-xs hover:border-weave-teal/50 cursor-pointer', selectedClip.params?.[group.field] === it && 'border-weave-teal text-weave-teal')}
                     >
                       {it}
                     </button>

@@ -68,15 +68,19 @@ export function normalizeBackendOperations(rawOps: unknown[], dsl: VideoDSL): Ed
         if (!clipId) break;
         let start = num(raw.start);
         let end = num(raw.end);
+        let sourceStart: number | undefined;
         if (start === undefined || end === undefined) {
           const trimIn = num(raw.trimIn);
           const trimOut = num(raw.trimOut);
           const baseStart = clipInfo ? clipInfo.clip.start : 0;
           const baseDur = clipInfo ? clipInfo.clip.duration : 3;
           if (trimIn !== undefined || trimOut !== undefined) {
-            const len = Math.max(0.3, (trimOut ?? trimIn! + baseDur) - (trimIn ?? 0));
+            // 后端 trimIn/trimOut 是源素材偏移（秒），显式保留 sourceStart
+            const resolvedIn = trimIn ?? 0;
+            const len = Math.max(0.3, (trimOut ?? resolvedIn + baseDur) - resolvedIn);
             start = baseStart;
             end = baseStart + len;
+            sourceStart = resolvedIn;
           } else if (start === undefined && end !== undefined) {
             start = baseStart;
           } else {
@@ -84,7 +88,7 @@ export function normalizeBackendOperations(rawOps: unknown[], dsl: VideoDSL): Ed
             end = end ?? start + baseDur;
           }
         }
-        if (end > start) out.push({ operation: 'trim', clipId, start, end });
+        if (end > start) out.push({ operation: 'trim', clipId, start, end, ...(sourceStart !== undefined ? { sourceStart } : {}) });
         break;
       }
       case 'delete':

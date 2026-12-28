@@ -24,10 +24,12 @@ export function LeftLibrary() {
   const addAssetToTimeline = useEditorStore((s) => s.addAssetToTimeline);
   const changeMusic = useEditorStore((s) => s.changeMusic);
   const addCaptionAtPlayhead = useEditorStore((s) => s.addCaptionAtPlayhead);
-  const addStickerOverlay = useEditorStore((s) => s.addStickerOverlay);
   const updateSelectedClip = useEditorStore((s) => s.updateSelectedClip);
+  const selectClip = useEditorStore((s) => s.selectClip);
+  const playhead = useEditorStore((s) => s.playhead);
+  const tracks = useEditorStore((s) => s.dsl.tracks);
+  const selectedClipId = useEditorStore((s) => s.selectedClipId);
   const updateAsset = useEditorStore((s) => s.updateAsset);
-  const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
   const brandColor = useEditorStore((s) => s.brandColor);
 
   const [query, setQuery] = useState('');
@@ -313,15 +315,15 @@ export function LeftLibrary() {
             <h3 className="text-[13px] font-semibold">{t('editor.stickerPanelTitle')}</h3>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { icon: '✈️', text: 'TOKYO VLOG', asset: 'asset-1' },
-                { icon: '🍜', text: '深夜食堂', asset: 'asset-3' },
-                { icon: '📷', text: 'REC ● 25FPS', asset: 'asset-8' },
-                { icon: '✨', text: 'BEST MOMENT', asset: 'asset-4' },
+                { icon: '✈️', text: 'TOKYO VLOG' },
+                { icon: '🍜', text: '深夜食堂' },
+                { icon: '📷', text: 'REC ● 25FPS' },
+                { icon: '✨', text: 'BEST MOMENT' },
               ].map((s) => (
                 <button
                   key={s.text}
                   type="button"
-                  onClick={() => { addStickerOverlay(s.asset); flash(t('editor.stickerAdd')); }}
+                  onClick={() => { addCaptionAtPlayhead(`${s.icon} ${s.text}`); flash(t('editor.stickerAdd')); }}
                   className="flex flex-col items-center gap-1.5 rounded-xl border border-weave-line bg-weave-elev p-3 hover:border-weave-teal/50 cursor-pointer"
                 >
                   <span className="text-2xl">{s.icon}</span>
@@ -370,7 +372,13 @@ export function LeftLibrary() {
               <button
                 key={name}
                 type="button"
-                onClick={() => { splitAtPlayhead(); flash(t('editor.tl.split')); }}
+                onClick={() => {
+                  const targetId = selectedClipId || tracks.flatMap((t) => t.clips).find((c) => playhead >= c.start && playhead < c.start + c.duration)?.id;
+                  if (!targetId) return;
+                  if (targetId !== selectedClipId) selectClip(targetId);
+                  updateSelectedClip({ transition: name }, `转场：${name}`);
+                  flash(t('editor.transApplied'));
+                }}
                 className="flex w-full items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs text-weave-txt hover:border-weave-teal/50 cursor-pointer"
               >
                 <span>{name}</span>

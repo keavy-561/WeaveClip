@@ -79,7 +79,9 @@ export const ProposalCardView = ({ proposalId }: { proposalId: string }) => {
             size="sm"
             variant="ai"
             className="flex-1"
-            onClick={() => applyProposal(proposalId)}
+            disabled={!previewing}
+            title={previewing ? undefined : t('editor.proposal.previewFirstHint')}
+            onClick={() => { if (previewing) applyProposal(proposalId); }}
             data-testid={`apply-proposal-${proposalId}`}
           >
             <Check size={13} />

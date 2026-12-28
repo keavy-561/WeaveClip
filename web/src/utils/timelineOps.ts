@@ -45,8 +45,12 @@ export function applyOperations(dsl: VideoDSL, operations: EditingOperation[]): 
         if (found && op.end > op.start) {
           const maxDur = found.clip.sourceDuration ?? op.end - op.start;
           const newDur = Math.min(maxDur, Math.max(0.3, op.end - op.start));
-          const delta = found.clip.duration - newDur;
-          found.clip.sourceStart = (found.clip.sourceStart ?? 0) + delta * (found.clip.speed || 1);
+          if (op.sourceStart !== undefined) {
+            found.clip.sourceStart = Number(Math.max(0, op.sourceStart).toFixed(3));
+          } else {
+            const delta = found.clip.duration - newDur;
+            found.clip.sourceStart = (found.clip.sourceStart ?? 0) + delta * (found.clip.speed || 1);
+          }
           found.clip.duration = Number(newDur.toFixed(3));
         }
         break;
@@ -160,7 +164,7 @@ export function applyOperations(dsl: VideoDSL, operations: EditingOperation[]): 
  * 若 proposal 之后没有任何编辑，调用方应直接走标准撤销栈；
  * 这里用于“修改单之后又手动改过别的片段”时，只撤销该修改单影响的对象。
  */
-export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, operations: EditingOperation[]): VideoDSL {
+export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, operations: EditingOperation[], afterDsl?: VideoDSL): VideoDSL {
   const out = clone(currentDsl);
 
   const restoreClipById = (clipId: string) => {
@@ -168,7 +172,25 @@ export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, oper
     const now = findClip(out.tracks, clipId);
     if (before && now) {
       const idx = now.track.clips.findIndex((c) => c.id === clipId);
-      now.track.clips[idx] = clone(before.clip);
+      if (!afterDsl) {
+        now.track.clips[idx] = clone(before.clip);
+      } else {
+        // 三路合并：仅回滚“由修改单改动、且用户在应用后未再手动改过”的字段，保留后续同片段编辑
+        const afterFound = findClip(afterDsl.tracks, clipId);
+        const afterClip = afterFound?.clip;
+        const merged = clone(now.clip) as unknown as Record<string, unknown>;
+        const bMap = before.clip as unknown as Record<string, unknown>;
+        for (const key of Object.keys(bMap)) {
+          if (key === 'id') continue;
+          const bVal = bMap[key];
+          const aVal = afterClip ? (afterClip as unknown as Record<string, unknown>)[key] : undefined;
+          if (JSON.stringify(bVal) === JSON.stringify(aVal)) continue; // 修改单未改该字段
+          if (afterClip && JSON.stringify(merged[key]) === JSON.stringify(aVal)) {
+            merged[key] = clone(bVal);
+          }
+        }
+        now.track.clips[idx] = merged as unknown as Clip;
+      }
     } else if (before && !now) {
       const targetTrack = out.tracks.find((t) => t.id === before.track.id) || out.tracks.find((t) => t.type === before.track.type);
       targetTrack?.clips.push(clone(before.clip));
@@ -224,7 +246,7 @@ export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, oper
         break;
       }
       case 'batch':
-        out.tracks = revertOperations({ ...out, tracks: out.tracks }, { ...beforeDsl, tracks: beforeDsl.tracks }, op.operations).tracks;
+        out.tracks = revertOperations({ ...out, tracks: out.tracks }, { ...beforeDsl, tracks: beforeDsl.tracks }, op.operations, afterDsl).tracks;
         break;
     }
   }

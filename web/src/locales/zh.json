@@ -123,7 +123,7 @@
     "effectsPanelTitle": "画面氛围特效",
     "fxApplied": "已应用到选中片段参数",
     "transPanelTitle": "转场节奏",
-    "transDesc": "在播放头处分割片段并匹配节奏切换",
+    "transDesc": "为选中片段（或播放头所在片段）应用转场效果",
     "filterPanelTitle": "色彩滤镜",
     "filterApplied": "应用滤镜参数到选中片段",
     "filter1": "原片",
@@ -196,7 +196,8 @@
       "chip3": "前段 1.15x 提速",
       "chip4": "换更轻快的配乐",
       "placeholder": "描述你想怎么改… 例如：把前 3 秒停顿删掉，节奏快一点",
-      "send": "发送"
+      "send": "发送",
+      "previewFirstHint": "请先点击预览查看效果，再应用到时间轴"
     },
     "track": {
       "caption": "字幕",
@@ -239,7 +240,8 @@
       "presets": "推荐品牌色板"
     },
     "importAudio": "导入音频",
-    "audioAdded": "已添加到配乐轨"
+    "audioAdded": "已添加到配乐轨",
+    "transApplied": "已应用转场"
   },
   "login": {
     "title": "登录织影 WeaveClip",

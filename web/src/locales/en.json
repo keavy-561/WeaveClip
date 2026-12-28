@@ -123,7 +123,7 @@
     "effectsPanelTitle": "Visual Effects",
     "fxApplied": "Applied to selected clip",
     "transPanelTitle": "Transition Rhythm",
-    "transDesc": "Split at playhead to create a clean beat cut",
+    "transDesc": "Apply a transition to the selected clip (or the clip under the playhead)",
     "filterPanelTitle": "Color Filters",
     "filterApplied": "Apply filter to selected clip",
     "filter1": "Original",
@@ -196,7 +196,8 @@
       "chip3": "Speed up intro 1.15x",
       "chip4": "Switch upbeat BGM",
       "placeholder": "Describe your edit... e.g. trim the first 3s pause and make it snappier",
-      "send": "Send"
+      "send": "Send",
+      "previewFirstHint": "Preview the proposal first before applying to the timeline"
     },
     "track": {
       "caption": "Captions",
@@ -239,7 +240,8 @@
       "presets": "Curated palettes"
     },
     "importAudio": "Import audio",
-    "audioAdded": "Added to music track"
+    "audioAdded": "Added to music track",
+    "transApplied": "Transition applied"
   },
   "login": {
     "title": "Sign in to WeaveClip",

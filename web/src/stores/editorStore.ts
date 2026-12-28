@@ -381,7 +381,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }));
       } else {
         // 修改单之后又有其它编辑：只回退该修改单影响的对象，保留后续编辑，并把这次回退也记入历史栈
-        const reverted = revertOperations(s.dsl, entry.before, entry.proposal.operations);
+        const reverted = revertOperations(s.dsl, entry.before, entry.proposal.operations, entry.after);
         set((st) => ({
           dsl: reverted,
           past: [...st.past.slice(-(LIMIT - 1)), st.dsl],
