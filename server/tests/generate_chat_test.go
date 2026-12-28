@@ -84,8 +84,34 @@ func TestChatService_MockHeuristicDelete(t *testing.T) {
 	assert.Equal(t, 2, result.Timeline.Version)
 }
 
-func TestChatService_NoTimeline(t *testing.T) {
-	_, chatSvc, _, _ := newAITestStack(t, ai.NewMockLLM())
-	_, err := chatSvc.Chat(1, 1, "随便改改", "")
-	assert.ErrorIs(t, err, service.ErrTimelineNotFound)
+// 新项目尚无时间线时，Chat 不应报 ErrTimelineNotFound，而是自动初始化一条空时间线，
+// 保证编辑器 AI 面板对新项目开箱即用（旧行为会让新项目完全无法对话编辑）。
+func TestChatService_NoTimelineAutoInitializes(t *testing.T) {
+	_, chatSvc, timelineSvc, _ := newAITestStack(t, ai.NewMockLLM())
+
+	// 前置：确实没有时间线
+	_, err := timelineSvc.GetLatest(1, 1)
+	require.ErrorIs(t, err, service.ErrTimelineNotFound)
+
+	// 非片段级指令：成功返回 mock 回复，无操作、不落新版本
+	result, err := chatSvc.Chat(1, 1, "随便改改", "")
+	require.NoError(t, err)
+	assert.NotEmpty(t, result.Reply)
+	assert.Empty(t, result.Operations)
+	assert.Nil(t, result.Timeline)
+
+	// 空时间线已被自动创建为版本 1
+	tl, err := timelineSvc.GetLatest(1, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, tl.Version)
+	var dsl ai.DSLTimeline
+	require.NoError(t, json.Unmarshal(tl.TimelineJSON, &dsl))
+	assert.Empty(t, dsl.Tracks)
+
+	// 空时间轴上的片段级指令：给出引导文案，而不是产出找不到目标片段的 operation
+	result, err = chatSvc.Chat(1, 1, "把那个片段删掉", "")
+	require.NoError(t, err)
+	assert.Empty(t, result.Operations)
+	assert.Nil(t, result.Timeline)
+	assert.Contains(t, result.Reply, "时间轴还是空的")
 }

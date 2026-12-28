@@ -1,17 +1,40 @@
-import React from 'react';
-import Router from '@/router';
-import { useAppTranslation } from '@/hooks/useAppTranslation';
-import ErrorBoundary from '@/components/error/ErrorBoundary';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { I18nProvider } from '@/contexts/I18nContext';
+import { HomePage } from '@/pages/Home';
+import { CreatePage } from '@/pages/Create';
+import { EditorPage } from '@/pages/Editor';
+import { LoginPage } from '@/pages/Login';
 
-// i18n 初始化是同步的，无需 ready 门控（避免首帧闪烁与硬编码 Loading 文案，WO5-12）
-const App: React.FC = () => {
-  useAppTranslation();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false },
+  },
+});
 
+export function AppRoutes() {
   return (
-    <ErrorBoundary>
-      <Router />
-    </ErrorBoundary>
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/projects" element={<HomePage />} />
+      <Route path="/create" element={<CreatePage />} />
+      <Route path="/projects/new" element={<Navigate to="/create" replace />} />
+      <Route path="/editor" element={<EditorPage />} />
+      <Route path="/editor/:projectId" element={<EditorPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
-};
+}
 
-export default App;
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <AppRoutes />
+        </BrowserRouter>
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}

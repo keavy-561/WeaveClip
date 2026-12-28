@@ -1,62 +1,44 @@
-# WeaveClip 前端工程规范
+# AGENTS.md — 前端开发协作指南（UI 2.0）
 
-## 技术栈（必须沿用，不得引入新框架）
-React 18 + TypeScript + Vite + Semi Design + CSS Modules
-状态：Zustand（客户端/UI 状态）；TanStack Query（服务端数据）
-路由：React Router；数据：Mock 模式（后端未就绪时自动降级）
+## 技术栈与布局约束
 
-## 硬性规则（违反任何一条视为任务失败）
-1. 所有交互元素必须用 Semi Design 组件：Button、Input、Select、Modal、
-   Toast、Nav、Table 等；禁止用 div/span + onClick 模拟交互控件。
-2. 交互组件必须具备 hover / focus / disabled / loading 状态（Semi 自带的
-   用 props 启用，没有的用 CSS Modules 补）。
-3. 页面级组件放 src/pages/，可复用 UI 抽成 src/components/，一个组件一个
-   目录，通过 props 传数据，禁止 JSX 内写死业务数据。
-4. 列表一律 map + key 渲染，禁止手写重复 JSX 块。
-5. 数据获取走 TanStack Query + 现有 mock/api 层；编辑器状态（时间轴、选中
-   片段、播放状态）进 Zustand store，沿用现有 store 设计，不另起炉灶。
-6. 页面流转用 React Router 组织，沿用现有路由表，禁止用显隐切换整页。
-7. 样式用 CSS Modules；禁止引入 Stitch 导出的 Tailwind 类名、内联样式和
-   原生标签结构——Stitch 稿只作视觉与布局参照。
-8. 所有用户可见文案（含 document.title）必须走 i18n，禁止硬编码，
-   交付前 check-i18n 必须通过。
-9. 任何页面必须保留可用返回路径，全屏页面必须有显式返回按钮。
+- 前端：**React 18 + TypeScript (strict) + Vite 6 + Tailwind CSS v4 + assistant-ui + Radix UI（shadcn 风格原子组件）+ Zustand/Immer**。
+- 包管理器：**pnpm 9**（`packageManager: pnpm@9.15.9`），禁止提交 `package-lock.json`。
+- 已全面移除 Semi Design，**禁止重新引入 `@douyinfe/semi-ui` 或 `@douyinfe/semi-icons`**。
+- 核心页面：`/`（首页/草稿箱）、`/create`（AI 创作引导）、`/editor/:projectId`（专业编辑器）、`/login`。
+  不再保留 Community / Pricing / Tutorials 营销页路由（统一重定向回首页）。
 
-## Stitch 设计稿的使用方式
-- 视觉规范以 doc/design-system.md 为唯一基准（首次任务生成）。
-- 实现某屏前：get_screen_image 看视觉，get_screen_code 仅用于理解布局
-  结构，组件实现一律映射到 Semi Design。
-- 设计稿更新后允许重拉，但工程结构（组件拆分、路由、store）不因设计稿
-  微调而重写。
+## UI 2.0 视觉规范
 
-## 工作方式
-- 动手前先输出计划（改哪些文件、拆哪些组件），确认后再写代码。
-- 一次任务只做一个页面/模块，完成后 git commit（信息用 conventional 格式）。
-- 每页完成后运行 pnpm dev 自检：无 console 报错、交互可用、响应式正常。
+1. 骨架学剪映专业版：顶栏 48px、左侧工具轨 56px + 面板 262px、中央预览、织剪 AI 栏 356px、右侧检查器 286px、底部全宽时间轴 284px。
+2. 双强调色语义必须严格区分，不得混用：
+   - **织青 `#2DD4BF`（`weave-teal`）**：手动选中、播放头、主按钮、确认/已应用态。
+   - **编织紫 `#8B7CFF`（`weave-ai`）**：AI 入口、织剪对话、待应用修改单、AI 预览态。
+3. 深石墨背景分层：`weave-bg #131417` → `weave-panel #1B1C20` → `weave-elev #24262B` → `weave-line #2E3037`。
+4. 时间码/数值统一 `font-mono` + `tabular-nums`（JetBrains Mono / ui-monospace）。
+5. 交互组件复用 `src/components/ui/` 下的 Button、Input、Slider、Switch、Badge、Dialog；Slider 绑定
+   使用 `updateSelectedClipTransient` + `endClipEdit`，避免拖动过程刷爆撤销栈。
 
-## 交付标准（每个页面/模块完成后必须提供，缺一视为未完成）
-1. typecheck + build 通过的完整日志；
-2. 用内置浏览器打开 dev server，实际走一遍核心流程，
-   关键状态各截一张图：正常态 / loading / 空态 / 校验错误 / 预填生效；
-3. git diff --stat 与计划清单逐项对照，计划外的改动单独说明原因；
-4. 未完成项或偏离计划处主动申报，禁止静默降级。
+## AI 织剪与修改单规则
 
-## 一分钟快检（抽查专用）
-```powershell
-# 1. 找 div/span + onClick 违规（出现结果就要人工看是不是模拟交互控件）
-Get-ChildItem web/src/components/create -Recurse -Filter *.tsx | Select-String "onClick"
+- 对话基于 `assistant-ui` 的 `useLocalRuntime` + 自定义 `ChatModelAdapter`（`src/utils/chatAdapter.ts`）。
+- AI 输出通过 `data` message part（`name: 'timeline-proposal'`）携带 `ProposalCardData` 渲染修改单卡片。
+- AI 修改单必须使用原生 `EditingOperation`（`src/types/timeline.ts`），确保兼容后端
+  `POST /api/projects/:id/chat` 与 `PUT /api/projects/:id/timeline`。
+- 任何 AI 批量修改都必须先进入预览（`proposalPreviewId`），正式 `dsl` 仅在用户点击“应用到时间轴”后更新，
+  并写入 Immer 快照撤销栈（`past`/`future`）。
+- 用户可用语言中英文切换，AI 快捷指令文案在 `src/utils/aiMockPlan.ts` 中做了中英意图匹配，修改文案时同步更新正则。
 
-# 2. 确认 Semi 组件是真实引入的，不是手写仿制品
-Get-ChildItem web/src/components/create -Recurse -Filter *.tsx | Select-String "semi-ui"
+## 提交前必过门禁（与 CI 完全一致）
 
-# 3. 确认列表是 map 数据驱动渲染
-Get-ChildItem web/src/components/create -Recurse -Filter *.tsx | Select-String "\.map\("
+```bash
+cd web
+pnpm install --frozen-lockfile
+pnpm test:run
+pnpm build          # 内含 check:i18n + tsc -b + vite build
+pnpm run check:i18n
 ```
-第 1 条有输出不一定是违规（删除按钮等 Semi 组件也带 onClick），但逐条看一眼只要 30 秒；第 2、3 条没输出才是危险信号。
 
-## TODO / Deferred
-- Generate 屏：后端 Generate API（Phase 2）完成后，按真实契约（generationId + 轮询）
-  实现 `/projects/new/generate` 路由与进度状态。真实文件上传随 Phase 1 落地后，
-  前端由 mock 上传切换为 presign/confirm 直传链路。
-  （2026-09-19 裁定 D4/D5：原 "Phase E" 表述映射为具体 Phase 编号，Generate 屏
-  不再推迟到联调期，后端 Phase 2 API 就绪即实现。）
+注意：
+- `tsconfig.json` 开启 `noUnusedLocals` / `noUnusedParameters`，不得留未使用变量或导入。
+- `scripts/check-i18n.mjs` 只识别字面量 `t('ns.key')`，所有动态 key 必须同时预置进 `src/locales/zh.json` 与 `en.json`。

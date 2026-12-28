@@ -1,134 +1,36 @@
-# DESIGN.md
+# WeaveClip 视觉与交互设计规范（UI 2.0）
 
-> [!NOTE]
->
-> 进行前端设计需要阅读本文档，遵守相关的规定。
-> UI 文件目录：/design
+> 当前生效版本：Deep Graphite + Weave Teal / AI Violet 深色专业剪辑体系（旧版浅色 Morandi + Semi Design 规范已废止）。
 
-## 1.UI / Visual 设计系统
+## 1. 设计理念
 
-### 1.1 设计方向
+- **骨架学剪映专业版**：零学习成本的五区剪辑布局（顶栏 / 媒体库 / 预览台 / 检查器 + 底部多轨时间轴）。
+- **灵魂是 AI 副驾**：AI 不替用户做黑盒决定，而是生成**可预览、可应用、可撤销的“剪辑修改单”**。
+- **经纬编织（Weave）品牌记忆点**：经纬交错的织纹 Logo，织青与编织紫交织呼应手动创作与 AI 智能的协作。
 
-**Light Morandi Minimal** — 参考 weaveclip_2.0_1 HTML 参考稿，使用 Semi Design 组件体系。整体采用低饱和 Morandi 色板，Slate Blue 主色，Manrope 英文字体 + JetBrains Mono 数字/代码字体，保持克制、专业、工具感的编辑器界面。
+## 2. 色彩 Token（Tailwind v4 `@theme`）
 
-### 1.2 浅色主题（唯一主题）
+| Token / Tailwind 类 | 色值 | 用途 |
+| --- | --- | --- |
+| `weave-bg` | `#131417` | 全局画布与主背景 |
+| `weave-panel` | `#1B1C20` | 一级面板（素材库 / AI 栏 / 检查器） |
+| `weave-elev` | `#24262B` | 浮起卡片、输入框、按钮二级态 |
+| `weave-elev2` | `#2A2C33` | hover 浮起态 |
+| `weave-line` | `#2E3037` | 1px 分隔线 / 常规边框 |
+| `weave-teal` | `#2DD4BF` | **手动功能主色**：选中框、播放头、主按钮、已应用态 |
+| `weave-ai` | `#8B7CFF` | **AI 语义色**：织剪入口、修改单、AI 预览 ghost、快捷指令 |
+| `weave-txt` / `txt2` / `txt3` | `#F3F4F6` / `#A3A7B0` / `#6E7380` | 三级文字层级 |
 
-| Semi Token / CSS 变量        | 值        | 用途                           |
-| ---------------------------- | --------- | ------------------------------ |
-| `--semi-color-bg-0`          | `#F5F5F7` | 全局背景                       |
-| `--semi-color-bg-1`          | `#FFFFFF` | 一级面板                       |
-| `--semi-color-bg-2`          | `#F0F0F2` | 卡片 / 二级面板                |
-| `--semi-color-bg-3`          | `#E4E4E7` | 三级面板 / 输入框              |
-| `--semi-color-bg-4`          | `#D4D4D8` | 四级面板 / 禁用态              |
-| `--semi-color-border`        | `#E4E4E7` | 边框 / 分割线                  |
-| `--semi-color-primary`       | `#506070` | CTA、Focus、Selection、Active  |
-| `--semi-color-primary-hover` | `#384857` | 主按钮 Hover                   |
-| `--semi-color-primary-active`| `#2D3A45` | 主按钮 Active                   |
-| `--semi-color-primary-light-default` | `rgba(80, 96, 112, 0.10)` | 主色淡底 |
-| `--semi-color-text-0`        | `#1B1C1A` | 主要文字                       |
-| `--semi-color-text-1`        | `#43474C` | 次级文字                       |
-| `--semi-color-text-2`        | `#74777C` | 弱化信息 / 占位符              |
-| `--semi-color-text-3`        | `#A1A1AA` | 辅助说明文字                   |
-| `--semi-color-success`       | `#16A34A` | 成功状态                       |
-| `--semi-color-warning`       | `#D97706` | 警告状态                       |
-| `--semi-color-danger`        | `#DC2626` | 错误状态                       |
-| `--semi-color-shadow`        | `rgba(0, 0, 0, 0.08)` | 阴影 |
+品牌库支持将自定义品牌色写入 CSS 变量 `--color-weave-teal`，编辑器内所有织青 Token 实时跟随。
 
-### 1.3 扩展语义色（非 Semi 原生 Token，自定义 CSS 变量）
+## 3. 字体与数值
 
-| 变量名                        | 值        | 用途                           |
-| ----------------------------- | --------- | ------------------------------ |
-| `--color-ai-accent`           | `#506070` | AI 相关强调（动画、光效等）    |
-| `--color-ai-glow`             | `rgba(80, 96, 112, 0.20)` | AI 光效 |
-| `--color-surface-container-lowest` | `#FFFFFF` | 最高层级表面 |
-| `--color-surface-container-low` | `#F4F4F0` | 低层级面板 |
-| `--color-surface-container`   | `#EFEEEA` | 默认面板 |
-| `--color-surface-container-high` | `#E9E8E4` | 高层级面板 / Hover |
-| `--color-surface-container-highest` | `#E3E2DF` | 最高层级面板 |
-| `--color-surface-variant`     | `#E3E2DF` | 变体表面 |
-| `--color-outline-variant`     | `#C4C7CC` | 弱边框 |
-| `--color-primary-fixed`       | `#D3E4F7` | 主色固定淡底 |
-| `--color-primary-fixed-dim`   | `#B7C8DA` | 主色固定暗底 |
-| `--color-on-primary-fixed`    | `#0C1D2A` | 主色固定底上的文字 |
-| `--color-on-primary-fixed-variant` | `#384857` | 主色固定变体底上的文字 |
-| `--color-on-primary-container`| `#223240` | 主色容器上的文字 |
-| `--color-secondary`           | `#695C52` | 次要元素 |
-| `--color-secondary-container` | `#EFDCD0` | 次要容器 |
-| `--color-on-secondary-container` | `#6E6056` | 次要容器上的文字 |
-| `--color-secondary-fixed`     | `#F2DFD3` | 次要固定底 |
-| `--color-secondary-fixed-dim` | `#D5C3B7` | 次要固定暗底 |
-| `--color-tertiary`            | `#79564A` | 第三级元素 |
-| `--color-tertiary-container`  | `#B78F81` | 第三级容器 |
-| `--color-on-tertiary-container` | `#45291F` | 第三级容器上的文字 |
-| `--color-tertiary-fixed`      | `#FFDBCF` | 第三级固定底 |
-| `--color-tertiary-fixed-dim`  | `#E9BDAE` | 第三级固定暗底 |
-| `--color-on-tertiary-fixed`   | `#2D150C` | 第三级固定底上的文字 |
-| `--color-inverse-surface`     | `#2F312E` | 反色表面 |
-| `--color-inverse-on-surface`  | `#F2F1ED` | 反色表面上的文字 |
-| `--color-inverse-primary`     | `#B7C8DA` | 反色主色 |
-| `--color-dusty-rose`          | `#D18E85` | 音频轨道 / 暖色强调 |
-| `--color-slate-blue`          | `#899AAB` | 视频轨道 / 冷色强调 |
-| `--color-sage-green`          | `#A29EAD` | 状态强调 |
-| `--color-warm-beige`          | `#D8C6BA` | 暖色辅助 |
-| `--color-charcoal-text`       | `#423936` | 正文替代色 |
-| `--color-stone-gray`          | `#DADC08` | 特殊高亮 |
-| `--color-on-background`       | `#1B1C1A` | 背景上的文字 |
-| `--color-background`          | `#FAF9F5` | 页面背景 |
-| `--color-on-surface`          | `#1B1C1A` | 表面上的主要文字 |
-| `--color-on-surface-variant`  | `#43474C` | 表面上的次要文字 |
-| `--color-error`               | `#BA1A1A` | 错误状态 |
-| `--color-on-error`            | `#FFFFFF` | 错误状态上的文字 |
-| `--color-error-container`     | `#FFDAD6` | 错误容器 |
-| `--color-on-error-container`  | `#93000A` | 错误容器上的文字 |
+- 正文字体：Inter / Noto Sans SC / PingFang SC，12–13px 高密度排版。
+- 时间码、时间轴刻度、倍速、尺寸参数：JetBrains Mono / ui-monospace + `tabular-nums`。
 
-### 1.4 字体
+## 4. 关键交互
 
-| 用途       | 字体           | 回退                                         |
-| ---------- | -------------- | -------------------------------------------- |
-| 英文主字体 | Manrope        | system-ui, sans-serif                        |
-| 中文       | Noto Sans SC   | "PingFang SC", "Microsoft YaHei", sans-serif |
-| 代码/数字  | JetBrains Mono | monospace                                    |
-
-### 1.5 字号与字重
-
-| Token             | 字体           | 字号     | 字重 | 行高   | 字间距     |
-| ----------------- | -------------- | -------- | ---- | ------ | ---------- |
-| `headline-lg`     | Manrope        | 24px     | 600  | 32px   | -0.02em    |
-| `headline-md`     | Manrope        | 18px     | 600  | 24px   | -0.01em    |
-| `headline-lg-mobile` | Manrope      | 20px     | 600  | 28px   | —          |
-| `body-md`         | Manrope        | 14px     | 400  | 20px   | —          |
-| `body-sm`         | Manrope        | 12px     | 400  | 16px   | —          |
-| `label-md`        | JetBrains Mono | 12px     | 500  | 16px   | 0.02em     |
-| `label-sm`        | JetBrains Mono | 10px     | 500  | 12px   | 0.05em     |
-
-### 1.6 圆角
-
-| 组件              | 圆角            | 说明                   |
-| ----------------- | --------------- | ---------------------- |
-| Card              | `8px`           | `--semi-border-radius-large` |
-| Button            | `8px`           | `--semi-border-radius-small` |
-| Input / Textarea  | `8px`           | 与 Button 保持一致     |
-| Dialog / Modal    | `12px`          | `--semi-border-radius-extra-large` |
-| Tooltip / Popover | `8px`           | `--semi-border-radius-small` |
-| Timeline Clip     | `6px`           | 时间轴片段圆角         |
-| Avatar            | `9999px` (圆形) | —                      |
-
-### 1.7 间距系统
-
-| 用途       | 值        |
-| ---------- | --------- |
-| Unit       | `4px`     |
-| Gutter     | `12px`    |
-| Margin     | `16px`    |
-| Toolbar Height | `48px` |
-| Panel Gap  | `2px`     |
-
-### 1.8 设计原则
-
-- 整体采用浅色 Morandi 低饱和色板，避免高饱和颜色
-- Slate Blue `#506070` 仅用于主操作、Focus、Selection、Active 状态
-- 编辑器区域保持干净克制的工具感，减少视觉噪音
-- 时间轴区域保持紧凑布局
-- AI 交互区域使用主色淡底 + 微妙光效标识
-- 使用 Semi Design Tokens 覆盖默认值，保持设计一致性
-- 严格遵循上述字体、圆角、间距规范
+1. **修改单生命周期**：`pending`（预览对比 / 应用到时间轴 / 忽略）→ `applied`（展示“已应用”绿态并可一键 `撤销此次修改`）→ 支持从全局撤销栈 `⌘Z / Ctrl+Z` 回退。
+2. **预览态安全**：预览只作用于 `selectDisplayedDsl` 的派生视图，时间轴以紫色虚线/光环标出受影响片段，正式 `dsl` 不变。
+3. **多轨时间轴**：T1 字幕、V2 画中画、V1 主视频、A1 配乐四轨；支持 Pointer 事件拖动片段、左右边缘修剪、相邻边缘磁吸、删除后 V1 自动压实、点击刻度尺或轨道空白处定位播放头。
+4. **导出**：做成编辑器右侧滑出抽屉而非独立路由，参数直接对应后端 `renderService.start(projectId, { format, resolution, fps })`。

@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@theme {
+  --color-weave-bg: #131417;
+  --color-weave-panel: #1B1C20;
+  --color-weave-elev: #24262B;
+  --color-weave-elev2: #2A2C33;
+  --color-weave-line: #2E3037;
+  --color-weave-line2: #383B44;
+  --color-weave-teal: #2DD4BF;
+  --color-weave-ai: #8B7CFF;
+  --color-weave-txt: #F3F4F6;
+  --color-weave-txt2: #A3A7B0;
+  --color-weave-txt3: #6E7380;
+  --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  background: #131417;
+  color: #F3F4F6;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  border-color: #2E3037;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.weave-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 8px;
+}
+.weave-scroll::-webkit-scrollbar-thumb {
+  background: #34373F;
+  border-radius: 6px;
+}
+.weave-scroll::-webkit-scrollbar-thumb:hover {
+  background: #484C57;
+}
+.weave-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ai-panel-glow {
+  background-image: linear-gradient(90deg, transparent 0%, #8B7CFF 35%, #2DD4BF 65%, transparent 100%);
+  height: 2px;
+}
+
+.hero-weave-bg {
+  background:
+    radial-gradient(circle at 88% 15%, rgba(139, 124, 255, 0.4), transparent 52%),
+    radial-gradient(circle at 15% 95%, rgba(45, 212, 191, 0.2), transparent 50%),
+    #222334;
+}
+
+@keyframes kenburns {
+  0% { transform: scale(1) translate(0, 0); }
+  50% { transform: scale(1.07) translate(-1.5%, -1%); }
+  100% { transform: scale(1) translate(0, 0); }
+}
+.animate-kenburns {
+  animation: kenburns 18s ease-in-out infinite;
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up {
+  animation: fadeUp 0.25s ease-out both;
+}

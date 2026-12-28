@@ -27,6 +27,7 @@ export interface Clip {
   /** 对比度（-100 ~ 100），供检查器调色 tab 绑定 */
   contrast?: number;
   text?: string;
+  transition?: string;
   style?: CaptionStyle;
   effectType?: string;
   params?: Record<string, unknown>;
@@ -41,7 +42,7 @@ export interface CaptionStyle {
 }
 
 export type EditingOperation =
-  | { operation: 'trim'; clipId: string; start: number; end: number }
+  | { operation: 'trim'; clipId: string; start: number; end: number; sourceStart?: number }
   | { operation: 'replace'; clipId: string; assetId: string }
   | { operation: 'delete'; clipId: string }
   | { operation: 'reorder'; clipIds: string[] }

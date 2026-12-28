@@ -41,6 +41,7 @@ export const backendToFront = (dsl: BackendDSL): VideoDSL => ({
         speed: c.speed != null ? Number(c.speed) : undefined,
         volume: c.volume != null ? Number(c.volume) : undefined,
         text: c.text != null ? String(c.text) : undefined,
+        transition: c.transition != null ? String(c.transition) : undefined,
       };
     }),
   })),
@@ -69,6 +70,7 @@ export const frontToBackend = (dsl: VideoDSL): Record<string, unknown> => ({
         speed: c.speed,
         volume: c.volume,
         text: c.text,
+        transition: c.transition,
       };
     }),
   })),
