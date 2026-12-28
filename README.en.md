@@ -53,14 +53,14 @@
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| **AI co-pilot (assistant-ui)** | ✅ Mock + Real | Built on `@assistant-ui/react` primitives and a custom `ChatModelAdapter`; in real mode streams non-persisting suggestions over `/chat` SSE with `dryRun: true` and applies them only after confirmation |
+| **AI co-pilot (assistant-ui)** | ✅ True token streaming | Built on `@assistant-ui/react` and a custom `ChatModelAdapter`; real mode streams tokens directly from OpenAI or Anthropic and incrementally extracts the natural-language `message` field over SSE, persisting only after proposal confirmation |
 | **Proposal preview / apply / undo** | ✅ Complete loop | Preview highlights affected clips without touching the formal DSL; applying emits native `EditingOperation`s and supports one-click revert or `Ctrl/⌘Z` |
 | **Five-zone pro editor** | ✅ Usable | Top bar (undo/redo, snapping, Brand Kit, export) · 9 left tool panels · 16:9 / 9:16 / 1:1 preview stage (rAF playback clock, subtitle/PiP overlays) · 5-tab inspector |
 | **Multi-track timeline** | ✅ Full interaction | T1 captions / V2 picture-in-picture / V1 main video / A1 music; pointer drag, edge trimming, magnetic snapping, playhead click/drag, auto-compacting delete |
 | **Home / Drafts & AI creation brief** | ✅ Usable | Draft search and filters, one-sentence brief straight into creation, 4-scene storyboard outline, aspect ratio / tone / auto-caption toggles |
 | **Brand Kit** | ✅ Usable | Custom brand color written live into the Tailwind v4 CSS token `--color-weave-teal` |
-| **Export drawer** | ✅ Frontend / Mock loop | Parameters map to `POST /api/projects/:id/render` (format / resolution / fps / bitrate tier); Mock mode demos progress and preview-frame download |
-| **Go editing & render backend** | ✅ Available | DSL → FFmpeg `filter_complex` compilation as pure functions (xfade allow-list against injection, SRT subtitles), scene detection with optional Whisper/Vision frame analysis, Asynq queue with WebSocket progress |
+| **Multi-format export drawer** | ✅ Real FFmpeg output | MP4 / MOV / WebM containers and high/mid/low quality tiers; saves the latest timeline first and downloads the finished file with the matching extension via JWT proxy |
+| **Go editing & render backend** | ✅ Full-element compositing | Pure-function DSL → FFmpeg `filter_complex`: main-track speed/color/transform/gaps/transitions, PiP overlays with chroma-key, original + multi-track BGM mixing (speed/pitch/denoise/volume), styled ASS subtitle burn-in, plus Whisper API & Vision analysis |
 
 ### 🛠 Frontend Stack
 
@@ -72,7 +72,7 @@
 | Editor state | **Zustand 5 + Immer 10** | Fast partial subscriptions + immutable snapshot undo/redo stack; drags and slider scrubbing collapse into a single undo entry via transient transactions |
 | Framework & build | **React 18.3 · TypeScript 5.6 · Vite 6** | Matches assistant-ui `peerDependencies` (React 18/19) and keeps upgrade cost low |
 | Data & i18n | **TanStack Query 5 · Axios · i18next** | Server-state caching decoupled from requests; `zh.json` / `en.json` strictly validated by the CI `check:i18n` gate |
-| Testing | **Vitest 4 · Testing Library · jsdom** | 20 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
+| Testing | **Vitest 4 · Testing Library · jsdom** | 51 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
 
 ### 🏗 Architecture
 
@@ -135,9 +135,34 @@ End-to-end flows enabled in real mode:
 - **Login**: `/login` calls `POST /api/auth/login` for a real JWT and surfaces backend errors (never writes a fake token).
 - **Create & import**: `/create` calls `POST /api/projects`, uploads chosen media via presigned URLs + `confirm` (and triggers `/generate` when assets exist). Imports inside the editor's left library upload straight to the current project.
 - **Edit & save**: `/editor/:projectId` loads the project's metadata and latest timeline from the backend (or an empty skeleton for new projects — never demo clips). Local edits and applied proposals auto-save with a 1.5s debounce as new timeline versions, or save immediately via the top-bar status / `Ctrl/⌘+S`.
-- **Confirm-first AI proposals (SSE streaming)**: real-mode chat sends `dryRun: true` over SSE (`status` / `delta` / `result` / `done` events with progressive text rendering, and automatic JSON fallback if a proxy strips SSE). The server validates without persisting; operations are saved only after the user previews and applies the proposal.
+- **Confirm-first AI proposals (true token streaming)**: real-mode chat sends `dryRun: true` over SSE. The backend opens a native streaming request to OpenAI `/chat/completions` (`stream: true`) or Anthropic `/v1/messages` (`stream: true`), incrementally extracts just the natural-language `message` string from the model's JSON stream and emits `delta` events as tokens arrive (no fake post-inference slicing, no raw JSON ops leaked into chat). Once complete, it validates `operations` with dry-run and emits `result`; client disconnects cancel the upstream model request.
 - **Real home drafts**: in real mode the home page calls `GET /api/projects` and renders real projects (duration, aspect ratio, updated time), opening `/editor/:id` on click. The “continue” banner opens the most recently updated project, with empty-state CTA and retry on error.
-- **Real export & reliable download**: export saves the latest timeline snapshot first, converts the chosen quality tier and canvas aspect ratio into exact even pixel dimensions (e.g. `1920x1080` for 16:9, `1080x1920` for 9:16), locks `mp4` to match the H.264 encoder, and polls `POST /render`. Finished renders are downloaded via a JWT-authenticated backend proxy stream `GET /api/renders/:id/download` (avoiding unreachable internal MinIO URLs and CORS issues). The compiler selects the main video track (not PiP) and maps percentage brightness/contrast to FFmpeg `eq` ranges.
+- **Real export & multi-container download**: export saves the latest timeline snapshot first, converts the resolution tier and canvas aspect ratio into exact even pixel dimensions, and submits the chosen container (`mp4` / `mov` / `webm`) plus quality (`high` / `mid` / `low`) to `POST /render`. Finished files download via the JWT-authenticated `GET /api/renders/:id/download` proxy with matching file extensions (e.g. `WeaveClip-12-9.webm`).
+- **Lossless parameter persistence**: inspector scale, position, rotation, opacity, in/out animations, voice denoise, optical-flow interpolation, keep-pitch, chroma-key (including key color) and caption styles (size/color/position/font) are persisted in DSL `params` / `style` and fully restored on reload.
+
+#### Elements actually composited by the render compiler
+
+| Element | FFmpeg implementation |
+| --- | --- |
+| Containers & codecs | `mp4` (libx264 + aac), `mov` (libx264 + aac 256k), `webm` (libvpx-vp9 + libopus); `high`/`mid`/`low` map to CRF |
+| Main video track | Looped image clips, `trim` + speed `setpts`, allow-listed `xfade` transitions, hard-cut concat, auto black-slate gap filling |
+| Visual params | Percentage brightness/contrast mapped to `eq`; scale/position/rotation composited on a black canvas; `params.interp` enables motion-compensated `minterpolate` |
+| PiP & cutout | Overlays all non-main video tracks (not just the first clip): `scale`/`posX`/`posY`/`rotate`/`opacity`, plus `chromakey` cutout with configurable key color |
+| Audio mixing | Original audio from main + PiP clips mixed with all audio-track clips: `atempo` (keep pitch) or `asetrate`, `afftdn` denoise, `volume`, `adelay` alignment, `amix` + `alimiter` |
+| Subtitles | Styled ASS subtitles (size, color, top/center/bottom alignment, font) burned via libass; Docker image ships `font-noto-cjk` and WenQuanYi fonts so Chinese renders cleanly |
+
+#### Model & storage environment variables
+
+Without model keys the backend falls back to a deterministic heuristic `MockLLM`. Setting any key below switches server and worker to real LLMs:
+
+| Env var | Purpose |
+| --- | --- |
+| `AI_PROVIDER` | `openai` / `anthropic` / `auto` (default `auto`: Anthropic key first, then OpenAI key) |
+| `OPENAI_API_KEY` | OpenAI-compatible API key; also enables Whisper API transcription automatically when the local `whisper` CLI is absent |
+| `OPENAI_BASE_URL` / `OPENAI_MODEL` | Custom compatible endpoint (default `https://api.openai.com/v1`) and model (default `gpt-4o-mini`) |
+| `ANTHROPIC_API_KEY` | Anthropic Messages API key with native SSE streaming |
+| `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL` | Custom Anthropic base URL and model name |
+| `STORAGE_*` (`PROVIDER`/`ENDPOINT`/`ACCESS_KEY`/`SECRET_KEY`/`BUCKET`/`SECURE`) | Object storage settings; `docker-compose.yml` pre-wires `minio:9000` inside containers for both server and worker |
 
 ### ⌨️ Editor Shortcuts
 
@@ -164,7 +189,7 @@ web/src/
 ├── pages/                # Home / Create / Editor / Login
 ├── services/             # Axios service layer (api / asset / timeline / generate / auth)
 ├── stores/editorStore.ts # Zustand + Immer timeline state, undo stack, proposal lifecycle
-├── types/                # VideoDSL, Clip, 12 EditingOperation type contracts
+├── types/                # VideoDSL, Clip, 13 EditingOperation type contracts
 ├── utils/
 │   ├── chatAdapter.ts    # assistant-ui ChatModelAdapter (Mock streaming + Real API)
 │   ├── aiMockPlan.ts     # zh/en intent parsing → native EditingOperation[]
@@ -185,17 +210,27 @@ pnpm build
 pnpm run check:i18n
 ```
 
-Current status: **6 test files, 20 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass. For the backend, run `go build ./...` and `go test ./...` under `server/`.
+Current frontend status: **11 test files, 51 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
+
+Backend gates and real FFmpeg end-to-end render checks (run under `server/`):
+
+```bash
+go vet ./...
+go test -race ./...
+# With ffmpeg / ffprobe and CJK fonts installed, render real videos to verify PiP, cutout, mixing, ASS subtitles, MOV/WebM:
+WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
+```
 
 ### 🗺 Roadmap
 
-- [x] Basic multi-track timeline and the 12 `EditingOperation` contract
+- [x] Basic multi-track timeline and the 13 `EditingOperation` contract
 - [x] DSL → FFmpeg render compiler (subtitle generation, transition injection allow-list)
 - [x] Scene detection, optional Whisper transcription and Vision frame analysis pipeline
 - [x] **UI 2.0 redesign**: deep graphite visual system, assistant-ui co-pilot, previewable/undoable proposals, interactive multi-track timeline
-- [ ] Token-level LLM streaming inside `/chat` SSE (the endpoint already streams `delta`/`result`/`done` over SSE with progressive UI rendering, chunked after model completion)
-- [ ] PiP overlay compositing and `mov`/`webm` container outputs (current render compiles the main video track + SRT subtitles + background music to MP4)
-- [ ] `<video>` multi-source synced decoding or WebCodecs frame-accurate preview (currently keyframe preview)
+- [x] Token-level LLM streaming in `/chat` SSE (native OpenAI/Anthropic streams + incremental `message` extraction + context cancellation)
+- [x] PiP overlay compositing, original-audio + multi-track mixing, styled ASS subtitles and `mp4`/`mov`/`webm` exports
+- [x] Inspector visual/audio/speed/cutout parameters persisted losslessly and rendered by FFmpeg
+- [ ] `<video>` multi-source synced decoding or WebCodecs frame-accurate preview (preview currently composites asset thumbnails with transform parameters; final output is rendered by FFmpeg)
 - [ ] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts
 - [ ] Custom filter/transition plugins and cloud template collaboration
 

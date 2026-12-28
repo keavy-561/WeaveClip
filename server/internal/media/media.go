@@ -21,6 +21,8 @@ type ProbeResult struct {
 	Height   int     `json:"height"`
 	FPS      float64 `json:"fps"`
 	Codec    string  `json:"codec"`
+	HasAudio bool    `json:"hasAudio"`
+	IsImage  bool    `json:"isImage"`
 }
 
 // Tools 工具路径集合。
@@ -76,9 +78,20 @@ func Probe(ctx context.Context, tools Tools, localFile string) (*ProbeResult, er
 		return nil, fmt.Errorf("parse ffprobe output: %w", err)
 	}
 	res := &ProbeResult{}
-	// 解析失败显式报错：Duration=0 静默入库会让下游进度分母退化为魔法值（工单 WO8-20）
-	if _, err := fmt.Sscanf(parsed.Format.Duration, "%f", &res.Duration); err != nil {
-		return nil, fmt.Errorf("parse ffprobe duration %q: %w", parsed.Format.Duration, err)
+	// 视频/音频时长必须可解析；单张图片素材（png/jpg 等 image2）format.duration 常缺失或为 N/A，容忍为 0
+	hasAudio, hasVideo := false, false
+	for _, st := range parsed.Streams {
+		if st.CodecType == "audio" {
+			hasAudio = true
+		}
+		if st.CodecType == "video" {
+			hasVideo = true
+		}
+	}
+	if parsed.Format.Duration != "" && parsed.Format.Duration != "N/A" {
+		if _, err := fmt.Sscanf(parsed.Format.Duration, "%f", &res.Duration); err != nil && (hasAudio || !hasVideo) {
+			return nil, fmt.Errorf("parse ffprobe duration %q: %w", parsed.Format.Duration, err)
+		}
 	}
 	for _, st := range parsed.Streams {
 		if st.CodecType == "video" && res.Width == 0 {
@@ -91,6 +104,8 @@ func Probe(ctx context.Context, tools Tools, localFile string) (*ProbeResult, er
 			res.Codec = st.CodecName
 		}
 	}
+	res.HasAudio = hasAudio
+	res.IsImage = !hasAudio && hasVideo && (res.Codec == "png" || res.Codec == "mjpeg" || res.Codec == "webp" || res.Duration <= 0)
 	return res, nil
 }
 

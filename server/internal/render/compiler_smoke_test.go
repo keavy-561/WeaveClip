@@ -22,8 +22,8 @@ func TestCompileRealFFmpegSmoke(t *testing.T) {
 	dir := t.TempDir()
 	aPath := filepath.Join(dir, "a.mp4")
 	bPath := filepath.Join(dir, "b.mp4")
-	require.NoError(t, exec.Command(ff, "-hide_banner", "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", aPath).Run())
-	require.NoError(t, exec.Command(ff, "-hide_banner", "-y", "-f", "lavfi", "-i", "color=c=blue:duration=2:size=320x240:rate=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", bPath).Run())
+	require.NoError(t, exec.Command(ff, "-hide_banner", "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", aPath).Run())
+	require.NoError(t, exec.Command(ff, "-hide_banner", "-y", "-f", "lavfi", "-i", "color=c=blue:duration=2:size=320x240:rate=30", "-f", "lavfi", "-i", "sine=frequency=660:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", bPath).Run())
 
 	// 无重叠版本（Validate 要求同轨无重叠）
 	raw2 := `{"version":"1.0","fps":30,"duration":4,"canvas":{"width":1280,"height":720},"tracks":[
@@ -37,7 +37,7 @@ func TestCompileRealFFmpegSmoke(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(raw2), &dsl))
 	require.NoError(t, dsl.Validate())
 	out := filepath.Join(dir, "out.mp4")
-	plan, err := Compile(&dsl, map[string]string{"1": aPath, "2": bPath}, Options{Width: 1280, Height: 720, FPS: 30, WorkDir: dir, Output: out})
+	plan, err := Compile(&dsl, map[string]string{"1": aPath, "2": bPath}, Options{Width: 1280, Height: 720, FPS: 30, WorkDir: dir, Output: out, AssetAudio: map[string]bool{"1": true, "2": true}})
 	require.NoError(t, err)
 	if plan.SubtitleFile != "" {
 		require.NoError(t, os.WriteFile(plan.SubtitleFile, []byte(plan.Subtitles), 0o644))

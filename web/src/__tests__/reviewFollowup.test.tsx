@@ -68,7 +68,7 @@ describe('Codex batch-3 review follow-ups', () => {
     const clipCountAfter = state.dsl.tracks.reduce((n, t) => n + t.clips.length, 0);
     expect(clipCountAfter).toBe(clipCountBefore);
     const found = state.dsl.tracks.flatMap((t) => t.clips).find((c) => c.id === 'clip-3');
-    expect(found?.transition).toBe('叠化');
+    expect(found?.transition).toBe('fade');
   });
 
   it('sticker preset inserts icon+text caption overlay instead of a demo video PiP clip', () => {

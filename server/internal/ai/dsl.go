@@ -46,7 +46,57 @@ type DSLClip struct {
 	Contrast   *float64       `json:"contrast,omitempty"`
 	Transition string         `json:"transition,omitempty"` // 与下一片段间的转场：fade|wipeleft|slideup 等（xfade）
 	Text       string         `json:"text,omitempty"`
+	Params     map[string]any `json:"params,omitempty"` // 缩放/位移/旋转/透明度/动画/降噪/补帧/保持音调/抠像参数
+	Style      map[string]any `json:"style,omitempty"`  // 字幕样式：font, size, color, position(top|center|bottom)
 	Extra      map[string]any `json:"-"`
+}
+
+// ParamFloat 读取数值型片段参数（JSON 数字/字符串均兼容）。
+func (c *DSLClip) ParamFloat(key string, def float64) float64 {
+	if c == nil || c.Params == nil {
+		return def
+	}
+	switch v := c.Params[key].(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case string:
+		var f float64
+		if _, err := fmt.Sscanf(v, "%f", &f); err == nil {
+			return f
+		}
+	}
+	return def
+}
+
+// ParamBool 读取布尔型片段参数。
+func (c *DSLClip) ParamBool(key string, def bool) bool {
+	if c == nil || c.Params == nil {
+		return def
+	}
+	switch v := c.Params[key].(type) {
+	case bool:
+		return v
+	case float64:
+		return v != 0
+	case string:
+		return v == "true" || v == "1" || v == "yes"
+	}
+	return def
+}
+
+// ParamString 读取字符串型片段参数。
+func (c *DSLClip) ParamString(key string, def string) string {
+	if c == nil || c.Params == nil {
+		return def
+	}
+	if s, ok := c.Params[key].(string); ok && s != "" {
+		return s
+	}
+	return def
 }
 
 // assetKey 统一 assetId 的取值形式。

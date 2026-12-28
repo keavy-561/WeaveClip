@@ -16,8 +16,8 @@ const renderDSL = `{
   "canvas":{"width":1080,"height":1920},
   "tracks":[
     {"id":"v1","type":"video","clips":[
-      {"id":"c1","assetId":"1","type":"video","start":0,"end":5,"brightness":0.1},
-      {"id":"c2","assetId":"2","type":"video","start":5,"end":10,"transition":"fade"}
+      {"id":"c1","assetId":"1","type":"video","start":0,"end":5,"brightness":0.1,"transition":"fade"},
+      {"id":"c2","assetId":"2","type":"video","start":5,"end":10}
     ]},
     {"id":"txt1","type":"text","clips":[
       {"id":"cap1","type":"text","start":0,"end":3,"text":"Hello 织影"}
@@ -62,8 +62,8 @@ func TestCompile_Concat(t *testing.T) {
 
 func TestCompile_Xfade(t *testing.T) {
 	dsl := loadDSL(t, renderDSL)
-	plan, err := Compile(dsl, map[string]string{"1": "/tmp/a.mp4", "2": "/tmp/b.mp4"},
-		Options{WorkDir: "/work", Output: "out.mp4"})
+	plan, err := Compile(dsl, map[string]string{"1": "/tmp/a.mp4", "2": "/tmp/b.mp4", "9": "/tmp/music.mp3"},
+		Options{WorkDir: "/work", Output: "out.mp4", AssetAudio: map[string]bool{"1": true, "2": true}})
 	require.NoError(t, err)
 	joined := strings.Join(plan.Steps[0].Args, " ")
 	assert.Contains(t, joined, "xfade=transition=fade")

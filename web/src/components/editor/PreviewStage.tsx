@@ -57,6 +57,8 @@ export function PreviewStage() {
   const pScale = Number(activeMainClip?.params?.scale ?? 100);
   const pRotate = Number(activeMainClip?.params?.rotate ?? 0);
   const pOpacity = Number(activeMainClip?.params?.opacity ?? 100);
+  const pPosX = Number(activeMainClip?.params?.posX ?? 0);
+  const pPosY = Number(activeMainClip?.params?.posY ?? 0);
   const brightness = activeMainClip?.brightness ?? 0;
   const contrast = activeMainClip?.contrast ?? 0;
 
@@ -122,7 +124,7 @@ export function PreviewStage() {
             className="h-full w-full object-cover transition-all duration-150"
             style={{
               filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})`,
-              transform: `scale(${pScale / 100}) rotate(${pRotate}deg)`,
+              transform: `translate(${pPosX / 19.2}%, ${pPosY / 10.8}%) scale(${pScale / 100}) rotate(${pRotate}deg)`,
               opacity: pOpacity / 100,
             }}
           />
@@ -135,20 +137,49 @@ export function PreviewStage() {
             <span className="rounded bg-weave-ai/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">AI 织剪</span>
           </div>
 
-          {/* PiP overlays */}
-          {activePip.map((pip, idx) => (
-            <div key={pip.id} className={cn('absolute overflow-hidden rounded-lg border-2 border-white/85 shadow-xl', idx % 2 === 0 ? 'right-[6%] top-[12%] w-[24%]' : 'left-[6%] top-[14%] w-[22%]')}>
-              <img src={getAssetThumb(assets, pip.assetId)} alt="PiP" className="aspect-video w-full object-cover" />
-            </div>
-          ))}
+          {/* PiP overlays（与 FFmpeg overlay 默认几何公式一致：24% 基准宽 + scale，默认右上/左上交替，posX/posY 像素偏移） */}
+          {activePip.map((pip, idx) => {
+            const pipScale = Number(pip.params?.scale ?? 100);
+            const widthPct = Math.max(4, 24 * (pipScale / 100));
+            const leftPct = (idx % 2 === 0 ? 100 - widthPct - 6 : 6) + (Number(pip.params?.posX ?? 0) / 1920) * 100;
+            const topPct = (idx % 2 === 0 ? 12 : 14) + (Number(pip.params?.posY ?? 0) / 1080) * 100;
+            return (
+              <div
+                key={pip.id}
+                className="pointer-events-none absolute overflow-hidden rounded-lg border-2 border-white/85 shadow-xl"
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${widthPct}%`,
+                  transform: `rotate(${Number(pip.params?.rotate ?? 0)}deg)`,
+                  opacity: Number(pip.params?.opacity ?? 100) / 100,
+                }}
+                data-testid="pip-overlay"
+              >
+                <img src={getAssetThumb(assets, pip.assetId)} alt="PiP" className="aspect-video w-full object-cover" />
+              </div>
+            );
+          })}
 
-          {/* Subtitles */}
+          {/* Subtitles（读取字幕样式：颜色、字号、位置） */}
           {activeCaptions.length > 0 && (
-            <div className="absolute inset-x-4 bottom-6 flex flex-col items-center gap-1">
+            <div
+              className={cn(
+                'absolute inset-x-4 flex flex-col items-center gap-1',
+                activeCaptions[0].style?.position === 'top' && 'top-10',
+                activeCaptions[0].style?.position === 'center' && 'top-1/2 -translate-y-1/2',
+                (!activeCaptions[0].style?.position || activeCaptions[0].style?.position === 'bottom') && 'bottom-8'
+              )}
+            >
               {activeCaptions.map((cap) => (
                 <div
                   key={cap.id}
-                  className="rounded-md bg-black/45 px-3.5 py-1 text-center text-xl font-bold tracking-wider text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] md:text-2xl"
+                  className="rounded-md bg-black/45 px-3.5 py-1 text-center font-bold tracking-wider drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
+                  style={{
+                    color: cap.style?.color || '#FFFFFF',
+                    fontSize: `${Math.max(12, Math.min(56, (cap.style?.size ?? 24) * 0.85))}px`,
+                    fontFamily: cap.style?.font || undefined,
+                  }}
                 >
                   {cap.text}
                 </div>

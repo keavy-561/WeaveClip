@@ -70,8 +70,25 @@ func UnmarshalLooseJSON(text string, out any) error {
 type AnthropicClient struct {
 	apiKey     string
 	model      string
+	baseURL    string
 	maxTokens  int
 	httpClient *http.Client
+}
+
+// WithBaseURL 允许自定义 Anthropic API 网关地址（默认 https://api.anthropic.com）。
+func (c *AnthropicClient) WithBaseURL(baseURL string) *AnthropicClient {
+	if baseURL != "" {
+		c.baseURL = strings.TrimRight(baseURL, "/")
+	}
+	return c
+}
+
+func (c *AnthropicClient) endpointURL() string {
+	base := c.baseURL
+	if base == "" {
+		base = "https://api.anthropic.com"
+	}
+	return strings.TrimRight(base, "/") + "/v1/messages"
 }
 
 // NewAnthropicClient 创建客户端；apiKey 为空返回 ErrLLMNotConfigured 的客户端由上层降级。
@@ -80,13 +97,14 @@ func NewAnthropicClient(apiKey, model string) *AnthropicClient {
 		model = "claude-sonnet-4-20250514"
 	}
 	return &AnthropicClient{
-		apiKey:    apiKey,
-		model:     model,
+		apiKey: apiKey,
+		model:  model,
 		// 长时间线 DSL 很容易超过 4k tokens；max_tokens 截断的响应必然解析失败（工单 WO8-17）
 		maxTokens: 16384,
 		httpClient: &http.Client{
 			Timeout: 120 * time.Second,
 		},
+		baseURL: "https://api.anthropic.com",
 	}
 }
 
@@ -103,7 +121,7 @@ type anthropicResponse struct {
 		Text string `json:"text"`
 	} `json:"content"`
 	StopReason string `json:"stop_reason"`
-	Error *struct {
+	Error      *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -122,7 +140,7 @@ func (c *AnthropicClient) Complete(ctx context.Context, system string, messages 
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpointURL(), bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -172,9 +190,9 @@ func (c *AnthropicClient) CompleteVision(ctx context.Context, system, userText s
 		content = append(content, map[string]any{
 			"type": "image",
 			"source": map[string]string{
-				"type":      "base64",
+				"type":       "base64",
 				"media_type": img.MediaType,
-				"data":      img.Base64,
+				"data":       img.Base64,
 			},
 		})
 	}
@@ -189,7 +207,7 @@ func (c *AnthropicClient) CompleteVision(ctx context.Context, system, userText s
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpointURL(), bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -247,4 +265,91 @@ func (m *MockLLM) Complete(ctx context.Context, system string, messages []Messag
 // CompleteVision 实现 VisionClient（mock 返回空结果结构）。
 func (m *MockLLM) CompleteVision(ctx context.Context, system, userText string, images []VisionImage) (string, error) {
 	return `{"strongMoments":[],"talkingHead":false,"bRoll":[],"duplicates":[]}`, nil
+}
+
+type anthropicStreamEvent struct {
+	Type  string `json:"type"`
+	Index int    `json:"index"`
+	Delta struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"delta"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// CompleteStream 实现 StreamingLLMClient：通过 Anthropic Messages API 原生 SSE 流逐 token 输出文本。
+func (c *AnthropicClient) CompleteStream(ctx context.Context, system string, messages []Message, onDelta func(string) error) (string, error) {
+	if c.apiKey == "" {
+		return "", ErrLLMNotConfigured
+	}
+	payload := map[string]any{
+		"model":      c.model,
+		"max_tokens": c.maxTokens,
+		"messages":   messages,
+		"stream":     true,
+	}
+	if system != "" {
+		payload["system"] = system
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpointURL(), bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("x-api-key", c.apiKey)
+	req.Header.Set("anthropic-version", "2023-06-01")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+
+	client := &http.Client{Timeout: 0} // 流式时长由调用方 ctx 控制
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("anthropic stream request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		return "", fmt.Errorf("llm api status %d: %.200s", resp.StatusCode, string(data))
+	}
+
+	var full strings.Builder
+	err = scanSSEData(resp.Body, func(data string) error {
+		var ev anthropicStreamEvent
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			return nil
+		}
+		switch ev.Type {
+		case "content_block_delta":
+			if ev.Delta.Text != "" {
+				full.WriteString(ev.Delta.Text)
+				if onDelta != nil {
+					if err := onDelta(ev.Delta.Text); err != nil {
+						return err
+					}
+				}
+			}
+		case "error":
+			msg := "stream error"
+			if ev.Error != nil {
+				msg = ev.Error.Message
+			}
+			return errors.New("llm stream error: " + msg)
+		}
+		if strings.Contains(data, `"stop_reason":"max_tokens"`) || strings.Contains(data, `"stop_reason": "max_tokens"`) {
+			return fmt.Errorf("llm response truncated by max_tokens (%d)", c.maxTokens)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if full.Len() == 0 {
+		return "", errors.New("llm stream returned no text")
+	}
+	return full.String(), nil
 }

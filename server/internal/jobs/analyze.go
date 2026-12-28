@@ -23,14 +23,16 @@ import (
 
 // Deps 任务处理器依赖。
 type Deps struct {
-	Tasks     repository.TaskResultRepository
-	Assets    repository.AssetRepository
-	Store     storage.Storage
-	Tools     media.Tools
-	ToolsOK   bool
-	LLM       ai.LLMClient
-	Vision    ai.VisionClient // 多模态客户端（key 缺失时为 nil，Vision 步骤降级）
-	FetchMax  int64
+	Tasks          repository.TaskResultRepository
+	Assets         repository.AssetRepository
+	Store          storage.Storage
+	Tools          media.Tools
+	ToolsOK        bool
+	WhisperAPIKey  string
+	WhisperBaseURL string
+	LLM            ai.LLMClient
+	Vision         ai.VisionClient // 多模态客户端（key 缺失时为 nil，Vision 步骤降级）
+	FetchMax       int64
 }
 
 // Register 把所有任务处理器注册到队列。

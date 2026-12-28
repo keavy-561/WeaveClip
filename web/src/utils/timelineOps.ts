@@ -148,6 +148,19 @@ export function applyOperations(dsl: VideoDSL, operations: EditingOperation[]): 
         if (found) found.clip.volume = Math.max(0, op.volume);
         break;
       }
+      case 'adjust_color': {
+        const found = findClip(out.tracks, op.clipId);
+        if (found) {
+          if (op.brightness !== undefined) found.clip.brightness = op.brightness;
+          if (op.contrast !== undefined) found.clip.contrast = op.contrast;
+        }
+        break;
+      }
+      case 'set_transition': {
+        const found = findClip(out.tracks, op.clipId);
+        if (found) found.clip.transition = op.transition;
+        break;
+      }
       case 'batch': {
         const inner = applyOperations(out, op.operations);
         out.tracks = inner.tracks;
@@ -180,13 +193,16 @@ export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, oper
         const afterClip = afterFound?.clip;
         const merged = clone(now.clip) as unknown as Record<string, unknown>;
         const bMap = before.clip as unknown as Record<string, unknown>;
-        for (const key of Object.keys(bMap)) {
+        const aMap = (afterClip ?? {}) as unknown as Record<string, unknown>;
+        // 合并 before 与 after 的全部键：原片段未设置而修改单新增的字段（transition/brightness/params 等）也能正确回滚
+        const allKeys = new Set([...Object.keys(bMap), ...Object.keys(aMap)]);
+        for (const key of allKeys) {
           if (key === 'id') continue;
           const bVal = bMap[key];
-          const aVal = afterClip ? (afterClip as unknown as Record<string, unknown>)[key] : undefined;
+          const aVal = aMap[key];
           if (JSON.stringify(bVal) === JSON.stringify(aVal)) continue; // 修改单未改该字段
           if (afterClip && JSON.stringify(merged[key]) === JSON.stringify(aVal)) {
-            merged[key] = clone(bVal);
+            if (key in bMap) merged[key] = clone(bVal); else delete merged[key];
           }
         }
         now.track.clips[idx] = merged as unknown as Clip;
@@ -211,6 +227,8 @@ export function revertOperations(currentDsl: VideoDSL, beforeDsl: VideoDSL, oper
       case 'replace':
       case 'change_speed':
       case 'change_volume':
+      case 'adjust_color':
+      case 'set_transition':
         restoreClipById(op.clipId);
         break;
       case 'delete':

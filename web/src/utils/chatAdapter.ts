@@ -140,6 +140,19 @@ export function normalizeBackendOperations(rawOps: unknown[], dsl: VideoDSL): Ed
         if (clipId && volume !== undefined) out.push({ operation: 'change_volume', clipId, volume });
         break;
       }
+      case 'adjust_color': {
+        if (!clipId) break;
+        const brightness = num(raw.brightness);
+        const contrast = num(raw.contrast);
+        if (brightness !== undefined || contrast !== undefined) {
+          out.push({ operation: 'adjust_color', clipId, brightness, contrast });
+        }
+        break;
+      }
+      case 'set_transition': {
+        if (clipId) out.push({ operation: 'set_transition', clipId, transition: str(raw.transition) ?? '' });
+        break;
+      }
       case 'add_clip': {
         if (!assetId) break;
         const trackId = str(raw.trackId) || dsl.tracks.find((t) => t.type === 'video')?.id || 'v1-main';
@@ -164,6 +177,9 @@ function toOperationsSummary(ops: EditingOperation[], isZh: boolean): ProposalCa
       case 'trim': return { label: isZh ? `裁切片段 ${op.clipId} 至 ${op.end - op.start}s` : `Trim clip ${op.clipId}`, tag: isZh ? '修剪' : 'Trim' };
       case 'delete': return { label: isZh ? `删除片段 ${op.clipId}` : `Delete clip ${op.clipId}`, tag: isZh ? '删除' : 'Delete' };
       case 'change_speed': return { label: isZh ? `片段 ${op.clipId} 变速 ${op.speed}x` : `Speed ${op.clipId} to ${op.speed}x`, tag: isZh ? '变速' : 'Speed' };
+      case 'change_volume': return { label: isZh ? `片段 ${op.clipId} 音量调至 ${Math.round(op.volume * 100)}%` : `Volume ${op.clipId} to ${Math.round(op.volume * 100)}%`, tag: isZh ? '音量' : 'Volume' };
+      case 'adjust_color': return { label: isZh ? `片段 ${op.clipId} 调色（亮度 ${op.brightness ?? 0} / 对比度 ${op.contrast ?? 0}）` : `Color adjust ${op.clipId}`, tag: isZh ? '调色' : 'Color' };
+      case 'set_transition': return { label: isZh ? `片段 ${op.clipId} 转场：${op.transition || '无'}` : `Transition ${op.clipId}: ${op.transition || 'none'}`, tag: isZh ? '转场' : 'Transition' };
       case 'add_caption': return { label: isZh ? `新增字幕「${op.text}」` : `Add caption "${op.text}"`, tag: isZh ? '字幕' : 'Caption' };
       case 'change_music': return { label: isZh ? `替换配乐 ${op.assetId}` : `Change music ${op.assetId}`, tag: isZh ? '音乐' : 'Music' };
       default: return { label: `${isZh ? '剪辑操作' : 'Operation'} #${idx + 1} · ${op.operation}`, tag: op.operation };

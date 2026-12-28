@@ -64,6 +64,20 @@ services:
       REDIS_ADDR: redis:6379
       JWT_SECRET: change_me_in_production
       MOCK_STORAGE_DIR: /data/mock-storage
+      STORAGE_PROVIDER: minio
+      STORAGE_ENDPOINT: minio:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: weaveclip
+      STORAGE_REGION: ""
+      STORAGE_SECURE: "false"
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
     volumes:
       - mockstorage:/data/mock-storage
     depends_on:
@@ -94,6 +108,20 @@ services:
       REDIS_ADDR: redis:6379
       JWT_SECRET: change_me_in_production
       MOCK_STORAGE_DIR: /data/mock-storage
+      STORAGE_PROVIDER: minio
+      STORAGE_ENDPOINT: minio:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: weaveclip
+      STORAGE_REGION: ""
+      STORAGE_SECURE: "false"
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
     volumes:
       - mockstorage:/data/mock-storage
     depends_on:

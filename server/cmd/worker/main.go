@@ -52,36 +52,42 @@ func main() {
 		slog.Warn("ffmpeg/ffprobe not available, analysis will degrade to skipped")
 	}
 
-	var llmClient ai.LLMClient
-	if cfg.AI.AnthropicKey != "" {
-		llmClient = ai.NewAnthropicClient(cfg.AI.AnthropicKey, "")
-	} else {
-		llmClient = ai.NewMockLLM()
-	}
+	llmClient := ai.BuildLLMClient(ai.LLMConfig{
+		Provider:         cfg.AI.Provider,
+		OpenAIKey:        cfg.AI.OpenAIKey,
+		OpenAIBaseURL:    cfg.AI.OpenAIBaseURL,
+		OpenAIModel:      cfg.AI.OpenAIModel,
+		AnthropicKey:     cfg.AI.AnthropicKey,
+		AnthropicBaseURL: cfg.AI.AnthropicBaseURL,
+		AnthropicModel:   cfg.AI.AnthropicModel,
+	})
 
 	q := queue.New(cfg.Redis.Addr)
-	var visionClient ai.VisionClient
-	if _, isMock := llmClient.(*ai.MockLLM); !isMock {
-		visionClient = llmClient.(ai.VisionClient)
-	}
+	visionClient := ai.AsVisionClient(llmClient)
 	jobs.Register(q, jobs.Deps{
-		Tasks:   repository.NewGormTaskResultRepo(db),
-		Assets:  repository.NewGormAssetRepo(db),
-		Store:   store,
-		Tools:   tools,
-		ToolsOK: toolsOK,
-		LLM:     llmClient,
-		Vision:  visionClient,
+		Tasks:          repository.NewGormTaskResultRepo(db),
+		Assets:         repository.NewGormAssetRepo(db),
+		Store:          store,
+		Tools:          tools,
+		ToolsOK:        toolsOK,
+		LLM:            llmClient,
+		Vision:         visionClient,
+		WhisperAPIKey:  cfg.AI.OpenAIKey,
+		WhisperBaseURL: cfg.AI.OpenAIBaseURL,
 	})
 	// 渲染任务：进度经 Redis pub/sub 推给 server 的 WebSocket Hub
 	jobs.HandleRender(q, jobs.RenderDeps{
-		Renders:  repository.NewGormRenderRepo(db),
-		Store:    store,
-		Tools:    tools,
-		ToolsOK:  toolsOK,
-		Notify:   ws.RedisNotifier(cfg.Redis.Addr),
+		Renders: repository.NewGormRenderRepo(db),
+		Store:   store,
+		Tools:   tools,
+		ToolsOK: toolsOK,
+		Notify:  ws.RedisNotifier(cfg.Redis.Addr),
 		LoadTimeline: func(projectID uint, version int) ([]byte, error) {
-			return nil, fmt.Errorf("timeline not in payload")
+			t, err := repository.NewGormTimelineRepo(db).GetVersion(projectID, version)
+			if err != nil {
+				return nil, fmt.Errorf("load timeline version %d: %w", version, err)
+			}
+			return []byte(t.TimelineJSON), nil
 		},
 	})
 

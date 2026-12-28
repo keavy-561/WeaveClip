@@ -134,12 +134,15 @@ func main() {
 	timelineHandler := handler.NewTimelineHandler(timelineService)
 
 	// AI 链路（B10-B13）：有 key 走真实 LLM，否则 mock 客户端 + 启发式
-	var llmClient ai.LLMClient
-	if cfg.AI.AnthropicKey != "" {
-		llmClient = ai.NewAnthropicClient(cfg.AI.AnthropicKey, "")
-	} else {
-		llmClient = ai.NewMockLLM()
-	}
+	llmClient := ai.BuildLLMClient(ai.LLMConfig{
+		Provider:         cfg.AI.Provider,
+		OpenAIKey:        cfg.AI.OpenAIKey,
+		OpenAIBaseURL:    cfg.AI.OpenAIBaseURL,
+		OpenAIModel:      cfg.AI.OpenAIModel,
+		AnthropicKey:     cfg.AI.AnthropicKey,
+		AnthropicBaseURL: cfg.AI.AnthropicBaseURL,
+		AnthropicModel:   cfg.AI.AnthropicModel,
+	})
 	pipeline := ai.NewPipeline(llmClient)
 	if _, isMock := llmClient.(*ai.MockLLM); isMock {
 		pipeline.EnableHeuristic = true
@@ -177,18 +180,17 @@ func main() {
 		taskRepo = repository.NewMockTaskResultRepo()
 	}
 	tools, toolsOK := media.LookupTools(cfg.FFmpeg.FFprobePath, cfg.FFmpeg.BinaryPath)
-	var visionClient ai.VisionClient
-	if _, isMock := llmClient.(*ai.MockLLM); !isMock {
-		visionClient = llmClient.(ai.VisionClient)
-	}
+	visionClient := ai.AsVisionClient(llmClient)
 	jobs.Register(taskQueue, jobs.Deps{
-		Tasks:   taskRepo,
-		Assets:  assetRepo,
-		Store:   store,
-		Tools:   tools,
-		ToolsOK: toolsOK,
-		LLM:     llmClient,
-		Vision:  visionClient,
+		Tasks:          taskRepo,
+		Assets:         assetRepo,
+		Store:          store,
+		Tools:          tools,
+		ToolsOK:        toolsOK,
+		LLM:            llmClient,
+		Vision:         visionClient,
+		WhisperAPIKey:  cfg.AI.OpenAIKey,
+		WhisperBaseURL: cfg.AI.OpenAIBaseURL,
 	})
 	analyzeService := service.NewAnalyzeService(taskRepo, projectService, assetRepo, taskQueue)
 	analyzeHandler := handler.NewAnalyzeHandler(analyzeService)
