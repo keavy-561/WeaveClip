@@ -1,14 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-// Polyfill webidl.util.markAsUncloneable for jsdom/undici on Node 20
-try {
-  const webidl = require('webidl');
-  if (webidl?.util && typeof webidl.util.markAsUncloneable !== 'function') {
-    webidl.util.markAsUncloneable = () => {};
-  }
-} catch {
-  // noop
-}
+// Node 22+ 原生支持 markAsUncloneable，无需同步解析重型 webidl 包
 
 // Mock CacheStorage to avoid undici/webidl incompatibility in Node 20
 if (typeof globalThis.CacheStorage === 'undefined') {
@@ -147,3 +139,16 @@ console.error = (...args: unknown[]) => {
   }
   originalError.apply(console, args);
 };
+
+// Polyfills required by Radix UI / assistant-ui / custom timeline pointer events in jsdom
+if (!HTMLElement.prototype.setPointerCapture) {
+  HTMLElement.prototype.setPointerCapture = () => {};
+  HTMLElement.prototype.releasePointerCapture = () => {};
+  HTMLElement.prototype.hasPointerCapture = () => false;
+}
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+if (typeof window.PointerEvent === 'undefined') {
+  window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+}

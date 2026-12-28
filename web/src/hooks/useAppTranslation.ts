@@ -1,5 +1,6 @@
 import { useI18n } from '@/contexts/I18nContext';
 
-export const useAppTranslation = () => {
-  return useI18n();
-};
+export function useAppTranslation() {
+  const { t, i18n, language } = useI18n();
+  return { t, i18n, language };
+}

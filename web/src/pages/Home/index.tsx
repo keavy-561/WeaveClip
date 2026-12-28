@@ -1,185 +1,244 @@
-import React, { useState } from 'react';
-import { Skeleton, Empty, Button, Dropdown, Input, Toast, Avatar } from '@douyinfe/semi-ui';
-import { IconSearch, IconChevronRight } from '@douyinfe/semi-icons';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Play, Plus, Search, Sparkles, Wand2, Clock, Film, Zap } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
-import { useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import Logo from '@/components/ui/Logo';
-import LanguageSwitcher from '@/components/ui/LanguageSwitcher';
-import HeroSection from '@/components/home/HeroSection';
-import TemplateGrid from '@/components/home/TemplateGrid';
-import SidebarNav, { type ProjectFilter } from '@/components/home/SidebarNav';
-import { logout } from '@/utils/auth';
-import ProjectCard from '@/components/home/ProjectCard';
-import { projectService } from '@/services/projectService';
-import { mockProjects, mockTemplates, mockStorage } from '@/utils/mockData';
-import styles from './index.module.scss';
+import { TopNav } from '@/components/TopNav';
+import { MOCK_DRAFTS, MOCK_TEMPLATES } from '@/data/mockProject';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
-const isMockMode = import.meta.env.VITE_API_MODE === 'mock';
-
-const Home: React.FC = () => {
+export function HomePage() {
   const { t } = useAppTranslation();
   const navigate = useNavigate();
+  const [prompt, setPrompt] = useState('');
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<ProjectFilter>('all');
-  // 侧栏折叠（工单 WO9-04）：收起后内容区占满宽度
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'recent' | 'ai'>('all');
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['projects'],
-    queryFn: projectService.list,
-    staleTime: 1000 * 60,
-    enabled: !isMockMode,
+  const goCreate = (text?: string) => {
+    const q = text || prompt;
+    navigate(q ? `/create?prompt=${encodeURIComponent(q)}` : '/create');
+  };
+
+  const drafts = MOCK_DRAFTS.filter((d) => {
+    const okQ = !query || d.title.toLowerCase().includes(query.toLowerCase());
+    const okF = filter === 'all' || (filter === 'ai' ? d.aiAssisted : true);
+    return okQ && okF;
   });
 
-  const baseProjects = isMockMode ? mockProjects : (data || []);
-  const visibleProjects =
-    filter === 'team' || filter === 'trash'
-      ? []
-      : baseProjects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
-
-  const handleLogout = () => {
-    logout();
-    Toast.success(t('home.logoutSuccess'));
-    navigate('/login');
-  };
-
-  const handleNavClick = (path: string | null) => {
-    if (path) {
-      navigate(path);
-    } else {
-      Toast.info(t('home.comingSoon'));
-    }
-  };
-
   return (
-    <div className={styles.page}>
-      {/* 顶部导航：品牌 + 搜索 + 导航 + 头像 */}
-      <header className={styles.navbar}>
-        <Link to="/" className={styles.brand}>
-          <Logo size="small" />
-          <span className={styles.brandName}>{t('common.appNameFull')}</span>
-        </Link>
+    <div className="min-h-screen bg-weave-bg text-weave-txt" data-testid="home-page">
+      <TopNav />
 
-        <Input
-          className={styles.search}
-          prefix={<IconSearch />}
-          placeholder={t('home.searchPlaceholder')}
-          value={query}
-          onChange={(value) => setQuery(value)}
-          aria-label={t('home.searchPlaceholder')}
-        />
+      {/* Hero */}
+      <section className="relative overflow-hidden border-b border-weave-line px-6 pb-10 pt-11">
+        <div className="pointer-events-none absolute -right-20 -top-32 h-[460px] w-[640px] rounded-full bg-weave-ai/15 blur-[110px]" />
+        <div className="pointer-events-none absolute -left-24 bottom-0 h-[300px] w-[420px] rounded-full bg-weave-teal/10 blur-[100px]" />
 
-        <nav className={styles.nav}>
-          <Button
-            theme="borderless"
-            className={`${styles.navLink} ${styles.navLinkActive}`}
-            onClick={() => handleNavClick('/')}
-          >
-            {t('nav.home')}
-          </Button>
-          <Button theme="borderless" className={styles.navLink} onClick={() => handleNavClick('/projects')}>
-            {t('nav.projects')}
-          </Button>
-          <Button theme="borderless" className={styles.navLink} onClick={() => handleNavClick('/community')}>
-            {t('nav.community')}
-          </Button>
-          <Button theme="borderless" className={styles.navLink} onClick={() => handleNavClick('/tutorials')}>
-            {t('nav.tutorials')}
-          </Button>
-          <Button theme="borderless" className={styles.navLink} onClick={() => handleNavClick('/pricing')}>
-            {t('nav.pricing')}
-          </Button>
-        </nav>
+        <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 lg:grid-cols-[1.15fr_0.85fr]">
+          <div>
+            <Badge variant="ai" className="px-2.5 py-1 text-xs">
+              <Sparkles size={12} />
+              {t('home.badge')}
+            </Badge>
+            <h1 className="mt-4 text-4xl font-extrabold leading-[1.18] tracking-tight md:text-[44px]">
+              {t('home.heroTitle1')}
+              <span className="bg-gradient-to-r from-weave-ai via-[#B5A9FF] to-weave-teal bg-clip-text text-transparent">{t('home.heroTitle2')}</span>
+            </h1>
+            <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-weave-txt2">{t('home.heroSub')}</p>
 
-        <div className={styles.navRight}>
-          <LanguageSwitcher />
-          <Dropdown
-            trigger="click"
-            position="bottomRight"
-            menu={[
-              { node: 'item' as const, name: t('home.menu.settings'), onClick: () => navigate('/settings') },
-              { node: 'item' as const, name: t('home.menu.logout'), onClick: handleLogout },
-            ]}
-          >
-            <Avatar size="default" className={styles.avatar}>
-              {t('home.ownerMe').charAt(0)}
-            </Avatar>
-          </Dropdown>
-        </div>
-      </header>
-
-      <main className={styles.main}>
-        <HeroSection />
-
-        <TemplateGrid templates={mockTemplates} />
-
-        <div className={styles.content}>
-          {sidebarCollapsed ? (
-            <Button
-              className={styles.sidebarRail}
-              icon={<IconChevronRight />}
-              onClick={() => setSidebarCollapsed(false)}
-              aria-label={t('common.expand')}
-            />
-          ) : (
-            <SidebarNav
-              active={filter}
-              onSelect={setFilter}
-              usedGB={mockStorage.usedGB}
-              totalGB={mockStorage.totalGB}
-            />
-          )}
-
-          <section className={styles.recent}>
-            <div className={styles.recentHeader}>
-              <h2 className={styles.sectionTitle}>{t('home.recentProjects')}</h2>
-              <div className={styles.recentHeaderActions}>
-                <Button
-                  theme="borderless"
-                  size="small"
-                  className={styles.seeAll}
-                  onClick={() => setSidebarCollapsed((v) => !v)}
-                  aria-label={sidebarCollapsed ? t('common.expand') : t('common.collapse')}
-                >
-                  {sidebarCollapsed ? t('common.expand') : t('common.collapse')}
-                </Button>
-                <Button
-                  theme="borderless"
-                  size="small"
-                  className={styles.seeAll}
-                  onClick={() => navigate('/projects')}
-                >
-                  {t('common.seeAll')}
-                </Button>
-              </div>
+            <div className="mt-6 flex items-center gap-3 rounded-2xl border border-weave-line2 bg-weave-panel p-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.35)] focus-within:border-weave-ai/60">
+              <Wand2 size={18} className="ml-2 shrink-0 text-weave-ai" />
+              <input
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && goCreate()}
+                placeholder={t('home.heroPlaceholder')}
+                className="h-10 min-w-0 flex-1 bg-transparent text-[13px] text-weave-txt placeholder:text-weave-txt3 focus:outline-none"
+                data-testid="hero-prompt-input"
+              />
+              <Button variant="ai" className="h-10 shrink-0 px-4" onClick={() => goCreate()}>
+                {t('home.startCreate')}
+                <ArrowRight size={15} />
+              </Button>
             </div>
 
-            {isLoading ? (
-              <div className={styles.projectGrid}>
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className={styles.skeletonCard} />
-                ))}
+            <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-weave-txt3">
+              <span>{t('home.tryLabel')}</span>
+              {[
+                t('home.chip1'), t('home.chip2'), t('home.chip3'), t('home.chip4'),
+              ].map((chip, i) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => {
+                    setPrompt(chip);
+                    goCreate(chip);
+                  }}
+                  data-chip={i}
+                  className="rounded-full border border-weave-line bg-weave-panel px-2.5 py-1 text-[11.5px] text-weave-txt2 hover:border-weave-ai/40 hover:text-weave-txt cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-7 flex items-center gap-4">
+              <Button variant="default" size="lg" onClick={() => navigate('/editor/demo-tokyo')} data-testid="hero-open-editor">
+                <Play size={15} fill="currentColor" />
+                {t('home.openEditor')}
+              </Button>
+              <div className="flex items-center gap-5 pl-2 text-xs text-weave-txt3">
+                <div className="flex items-center gap-1.5"><Film size={14} className="text-weave-teal" /><strong className="text-base font-bold text-weave-txt">8</strong>{t('home.statDrafts')}</div>
+                <div className="flex items-center gap-1.5"><Zap size={14} className="text-weave-ai" /><strong className="text-base font-bold text-weave-txt">10+</strong>{t('home.statAssets')}</div>
+                <div className="hidden items-center gap-1.5 sm:flex"><Clock size={14} className="text-weave-teal" /><strong className="text-base font-bold text-weave-txt">-72%</strong>{t('home.statSaved')}</div>
               </div>
-            ) : visibleProjects.length === 0 ? (
-              <div className={styles.emptyState}>
-                <Empty description={t('home.noResults')} />
-                <Button theme="solid" className={styles.emptyCta} onClick={() => navigate('/projects/new')}>
-                  {t('home.ctaNewVideo')}
-                </Button>
+            </div>
+          </div>
+
+          {/* Hero visual: floating proposal + preview card */}
+          <div className="relative hidden lg:block">
+            <div className="rounded-2xl border border-weave-line2 bg-weave-panel p-3 shadow-2xl">
+              <div className="relative overflow-hidden rounded-xl">
+                <img src="/samples/tokyo-night.jpg" alt="featured preview" className="aspect-video w-full object-cover" />
+                <div className="absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-black/85 to-transparent p-3">
+                  <span className="text-sm font-bold text-white drop-shadow">东京的雨夜</span>
+                  <span className="rounded bg-black/65 px-1.5 py-0.5 font-mono text-[10px] text-weave-teal">00:08:18</span>
+                </div>
               </div>
-            ) : (
-              <div className={styles.projectGrid}>
-                {visibleProjects.map((project) => (
-                  <ProjectCard key={project.id} project={project} />
-                ))}
+              <div className="mt-3 rounded-xl border border-weave-ai/35 bg-[#1D1B2B] p-3">
+                <div className="flex items-center justify-between text-[11px] text-[#C7BFFF]">
+                  <span className="flex items-center gap-1.5 font-semibold"><Sparkles size={12} />{t('editor.proposal.badge')}</span>
+                  <span className="font-mono text-weave-teal">-4.8s</span>
+                </div>
+                <div className="mt-2 space-y-1 text-[11.5px] text-weave-txt2">
+                  <div>• 去掉 3 处气口与停顿 <span className="float-right font-mono text-weave-teal">-2.4s</span></div>
+                  <div>• 前 3 段变速至 1.15x <span className="float-right font-mono text-weave-teal">-1.6s</span></div>
+                  <div>• 片头新增主标题字幕 <span className="float-right text-weave-txt3">淡入</span></div>
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => navigate('/editor/demo-tokyo')} className="flex-1 rounded-md bg-weave-ai py-1.5 text-[11px] font-semibold text-white hover:brightness-110 cursor-pointer">{t('editor.proposal.apply')}</button>
+                </div>
               </div>
-            )}
-          </section>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Drafts */}
+      <main className="mx-auto max-w-6xl px-6 py-8">
+        {/* Continue banner */}
+        <button
+          type="button"
+          onClick={() => navigate('/editor/demo-tokyo')}
+          className="group mb-7 flex w-full items-center justify-between rounded-2xl border border-weave-teal/30 bg-gradient-to-r from-[#142927] via-weave-panel to-[#1E1B31] p-3.5 text-left transition-colors hover:border-weave-teal/60 cursor-pointer"
+        >
+          <div className="flex items-center gap-4">
+            <img src="/samples/tokyo-street.jpg" alt="continue" className="h-14 w-24 rounded-lg object-cover" />
+            <div>
+              <div className="text-[13.5px] font-semibold text-weave-txt">{t('home.continueTitle')}</div>
+              <div className="mt-0.5 text-xs text-weave-txt2">{t('home.continueDesc')}</div>
+            </div>
+          </div>
+          <span className="mr-2 flex items-center gap-1.5 text-xs font-medium text-weave-teal">
+            {t('home.openDraft')} <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
+          </span>
+        </button>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold text-weave-txt">{t('home.draftsTitle')}</h2>
+            <p className="mt-1 text-xs text-weave-txt3">{t('home.draftsSub')}</p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <div className="relative">
+              <Search size={13} className="absolute left-2.5 top-2.5 text-weave-txt3" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('home.searchDraft')} className="w-48 pl-7" />
+            </div>
+            <div className="flex rounded-lg border border-weave-line bg-weave-panel p-0.5">
+              {([
+                ['all', t('home.filterAll')],
+                ['recent', t('home.filterRecent')],
+                ['ai', t('home.filterAi')],
+              ] as const).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFilter(k)}
+                  className={cn('rounded-md px-2.5 py-1 text-xs cursor-pointer', filter === k ? 'bg-weave-elev text-weave-txt' : 'text-weave-txt3 hover:text-weave-txt')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Button variant="secondary" onClick={() => goCreate()}>
+              <Plus size={14} />{t('home.newDraft')}
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4">
+          {drafts.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => navigate(`/editor/${d.projectId}`)}
+              className="group overflow-hidden rounded-xl border border-weave-line bg-weave-panel text-left transition-all hover:-translate-y-0.5 hover:border-weave-teal/45 hover:shadow-xl cursor-pointer"
+              data-testid={`draft-${d.id}`}
+            >
+              <div className="relative aspect-video overflow-hidden bg-black">
+                <img src={d.thumb} alt={d.title} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                {d.aiAssisted && (
+                  <span className="absolute left-2 top-2 flex items-center gap-1 rounded bg-weave-ai/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    <Sparkles size={9} />AI
+                  </span>
+                )}
+                <span className="absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white/90">{d.resolution} · {d.ratio}</span>
+                <span className="absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white">{d.duration}</span>
+              </div>
+              <div className="p-3">
+                <div className="truncate text-[13px] font-medium text-weave-txt group-hover:text-weave-teal">{d.title}</div>
+                <div className="mt-1 text-[11px] text-weave-txt3">{d.updatedLabel}</div>
+              </div>
+            </button>
+          ))}
+          {drafts.length === 0 && (
+            <div className="col-span-full rounded-xl border border-dashed border-weave-line py-12 text-center text-xs text-weave-txt3">{t('home.emptySearch')}</div>
+          )}
+        </div>
+
+        {/* Templates */}
+        <div className="mt-10">
+          <div className="flex items-end justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-weave-txt">{t('home.templatesTitle')}</h2>
+              <p className="mt-1 text-xs text-weave-txt3">{t('home.templatesSub')}</p>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+            {MOCK_TEMPLATES.map((tp) => (
+              <button
+                key={tp.id}
+                type="button"
+                onClick={() => goCreate(tp.title)}
+                className="group flex items-center gap-3 rounded-xl border border-weave-line bg-weave-panel p-2.5 text-left hover:border-weave-ai/50 cursor-pointer"
+              >
+                <img src={tp.thumb} alt={tp.title} className="h-16 w-24 rounded-lg object-cover" />
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-semibold text-weave-txt group-hover:text-[#C7BFFF]">{tp.title}</div>
+                  <div className="mt-1 text-[11px] text-weave-txt3">{tp.users} {t('home.usersUnit')}</div>
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
       </main>
+
+      <footer className="border-t border-weave-line py-5 text-center text-xs text-weave-txt3">
+        WeaveClip · 织影 — AI Native Video Editing Workspace · React 18 + assistant-ui + Tailwind CSS v4
+      </footer>
     </div>
   );
-};
-
-export default Home;
+}
+export default HomePage;

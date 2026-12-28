@@ -1,0 +1,361 @@
+import { useRef, useState } from 'react';
+import {
+  Clapperboard, Music, Type, Sticker, Sparkles, Shuffle, Filter, SlidersHorizontal, Wand2,
+  Search, Upload, Plus, WandSparkles, Play,
+} from 'lucide-react';
+import { useAppTranslation } from '@/hooks/useAppTranslation';
+import { useEditorStore, type LeftTool } from '@/stores/editorStore';
+import type { Asset } from '@/types/asset';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Slider } from '@/components/ui/slider';
+import { cn } from '@/lib/utils';
+import { sendPromptToAi } from '@/lib/events';
+
+export function LeftLibrary() {
+  const { t } = useAppTranslation();
+  const activeTool = useEditorStore((s) => s.activeLeftTool);
+  const setActiveLeftTool = useEditorStore((s) => s.setActiveLeftTool);
+  const assets = useEditorStore((s) => s.assets);
+  const addLocalAssets = useEditorStore((s) => s.addLocalAssets);
+  const addAssetToTimeline = useEditorStore((s) => s.addAssetToTimeline);
+  const changeMusic = useEditorStore((s) => s.changeMusic);
+  const addCaptionAtPlayhead = useEditorStore((s) => s.addCaptionAtPlayhead);
+  const addStickerOverlay = useEditorStore((s) => s.addStickerOverlay);
+  const updateSelectedClip = useEditorStore((s) => s.updateSelectedClip);
+  const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
+  const brandColor = useEditorStore((s) => s.brandColor);
+
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<'all' | 'city' | 'food' | 'nature'>('all');
+  const [captionText, setCaptionText] = useState(t('editor.textInputDefault'));
+  const [fxToast, setFxToast] = useState<string | null>(null);
+  const [denoise, setDenoise] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const tools: Array<{ id: LeftTool; label: string; icon: typeof Clapperboard }> = [
+    { id: 'media', label: t('editor.tool.media'), icon: Clapperboard },
+    { id: 'audio', label: t('editor.tool.audio'), icon: Music },
+    { id: 'text', label: t('editor.tool.text'), icon: Type },
+    { id: 'sticker', label: t('editor.tool.sticker'), icon: Sticker },
+    { id: 'effects', label: t('editor.tool.effects'), icon: Sparkles },
+    { id: 'transition', label: t('editor.tool.transition'), icon: Shuffle },
+    { id: 'filter', label: t('editor.tool.filter'), icon: Filter },
+    { id: 'adjust', label: t('editor.tool.adjust'), icon: SlidersHorizontal },
+    { id: 'ai', label: t('editor.tool.ai'), icon: Wand2 },
+  ];
+
+  const flash = (msg: string) => {
+    setFxToast(msg);
+    setTimeout(() => setFxToast((cur) => (cur === msg ? null : cur)), 2200);
+  };
+
+  const catKeywords: Record<string, string[]> = {
+    city: ['城市', '街头', '夜景', '霓虹'],
+    food: ['美食'],
+    nature: ['自然', '日落'],
+  };
+  const filteredAssets = assets.filter((a) => {
+    if (a.type !== 'video' && a.type !== 'image') return false;
+    const matchQ = !query || a.fileName.toLowerCase().includes(query.toLowerCase());
+    const tags = (a.metadata?.tags as string[]) || [];
+    const matchC = category === 'all' || tags.some((tg) => catKeywords[category].includes(tg));
+    return matchQ && matchC;
+  });
+
+  const handleFiles = (files: FileList | null) => {
+    if (!files?.length) return;
+    const added: Asset[] = Array.from(files).map((file, i) => {
+      const type: Asset['type'] = file.type.startsWith('audio') ? 'audio' : file.type.startsWith('image') ? 'image' : 'video';
+      return {
+        id: `local-${Date.now()}-${i}`,
+        projectId: 'local',
+        type,
+        storagePath: '',
+        fileName: file.name,
+        fileSize: file.size,
+        duration: type === 'audio' ? 30 : 8,
+        width: 1920,
+        height: 1080,
+        thumbnailUrl: type !== 'audio' ? URL.createObjectURL(file) : null,
+        fps: 30,
+        codec: 'H.264',
+        playbackUrl: URL.createObjectURL(file),
+        transcript: null,
+        metadata: { tags: ['本地导入'] },
+        analysis: null,
+        createdAt: new Date().toISOString(),
+      };
+    });
+    addLocalAssets(added);
+    flash(`${added.length} ${t('editor.imported')}`);
+  };
+
+  return (
+    <div className="flex h-full min-h-0 border-r border-weave-line bg-weave-bg" data-testid="left-library">
+      {/* Icon rail */}
+      <div className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-weave-line bg-[#16171B] py-2">
+        {tools.map((item) => {
+          const Icon = item.icon;
+          const active = activeTool === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveLeftTool(item.id)}
+              title={item.label}
+              data-testid={`tool-${item.id}`}
+              className={cn(
+                'flex w-12 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] transition-colors cursor-pointer',
+                active ? 'bg-weave-teal/12 text-weave-teal' : item.id === 'ai' ? 'text-[#C7BFFF] hover:bg-weave-ai/10' : 'text-weave-txt3 hover:bg-weave-elev hover:text-weave-txt'
+              )}
+            >
+              <Icon size={17} />
+              <span className="max-w-full truncate px-0.5 leading-tight">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Panel body */}
+      <div className="relative flex w-[272px] min-w-0 flex-col bg-weave-panel">
+        {fxToast && (
+          <div className="absolute inset-x-3 top-2 z-20 rounded-lg border border-weave-teal/40 bg-[#123330] px-3 py-2 text-[11.5px] text-weave-teal shadow-lg animate-fade-up">
+            {fxToast}
+          </div>
+        )}
+
+        {activeTool === 'media' && (
+          <>
+            <div className="space-y-2.5 p-3 pb-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-semibold text-weave-txt">{t('editor.tool.media')}</h3>
+                <span className="text-[10.5px] text-weave-txt3">{assets.length}</span>
+              </div>
+              <div className="relative">
+                <Search size={13} className="absolute left-2.5 top-2 text-weave-txt3" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('editor.searchAsset')} className="pl-7" />
+              </div>
+              <div className="flex gap-1.5">
+                {([
+                  ['all', t('editor.all')],
+                  ['city', t('editor.catCity')],
+                  ['food', t('editor.catFood')],
+                  ['nature', t('editor.catNature')],
+                ] as const).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCategory(k)}
+                    className={cn(
+                      'rounded-full px-2.5 py-0.5 text-[11px] transition-colors cursor-pointer',
+                      category === k ? 'bg-weave-teal/15 text-weave-teal' : 'bg-weave-elev text-weave-txt2 hover:text-weave-txt'
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="weave-scroll flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+              <div className="grid grid-cols-2 gap-2">
+                {filteredAssets.map((asset) => (
+                  <div key={asset.id} className="group relative overflow-hidden rounded-lg border border-weave-line bg-weave-elev">
+                    <div className="relative aspect-video w-full overflow-hidden bg-black">
+                      {asset.thumbnailUrl ? (
+                        <img src={asset.thumbnailUrl} alt={asset.fileName} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-weave-txt3"><Music size={18} /></div>
+                      )}
+                      <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 font-mono text-[9.5px] text-white">
+                        {asset.duration ? `${asset.duration.toFixed(0)}s` : '素材'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => addAssetToTimeline(asset.id)}
+                        title={t('editor.addToTrack')}
+                        className="absolute bottom-1 left-1 flex h-5 w-5 items-center justify-center rounded bg-weave-teal text-[#052523] opacity-0 transition-opacity group-hover:opacity-100 cursor-pointer"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                    <div className="truncate px-1.5 py-1 text-[10.5px] text-weave-txt2" title={asset.fileName}>
+                      {asset.fileName}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-weave-ai/25 bg-gradient-to-br from-weave-ai/12 to-transparent p-2.5">
+                <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#D7D0FF]">
+                  <WandSparkles size={13} className="text-weave-ai" />
+                  {t('editor.aiUnderstand')}
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-weave-txt2">{t('editor.aiUnderstandDesc')}</p>
+              </div>
+            </div>
+
+            <div className="border-t border-weave-line p-3">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="video/*,image/*,audio/*"
+                className="hidden"
+                onChange={(e) => handleFiles(e.target.files)}
+              />
+              <Button variant="outline" className="w-full" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={13} />
+                {t('editor.import')}
+              </Button>
+            </div>
+          </>
+        )}
+
+        {activeTool === 'audio' && (
+          <div className="weave-scroll flex-1 space-y-3 overflow-y-auto p-3">
+            <h3 className="text-[13px] font-semibold">{t('editor.audioPanelTitle')}</h3>
+            <p className="text-[11px] text-weave-txt3">{t('editor.audioPanelDesc')}</p>
+            {[
+              { id: 'bgm-1', label: t('editor.bgm1'), color: 'bg-weave-teal' },
+              { id: 'bgm-2', label: t('editor.bgm2'), color: 'bg-weave-ai' },
+            ].map((m, idx) => (
+              <div key={m.id} className="rounded-xl border border-weave-line bg-weave-elev p-3">
+                <div className="flex items-center justify-between text-xs font-medium text-weave-txt">
+                  <span>{m.label}</span>
+                  <Button size="sm" variant={idx === 0 ? 'default' : 'outline'} onClick={() => changeMusic(m.id)}>{t('editor.applyMusic')}</Button>
+                </div>
+                <div className="mt-2.5 flex h-8 items-end gap-[2px]">
+                  {Array.from({ length: 36 }).map((_, i) => (
+                    <span key={i} className={cn('w-1.5 rounded-t opacity-70', m.color)} style={{ height: `${20 + ((i * 37 + idx * 19) % 75)}%` }} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeTool === 'text' && (
+          <div className="space-y-3 overflow-y-auto p-3 weave-scroll">
+            <h3 className="text-[13px] font-semibold">{t('editor.textPanelTitle')}</h3>
+            <label className="block text-[11px] text-weave-txt3">{t('editor.textInputLabel')}</label>
+            <Input value={captionText} onChange={(e) => setCaptionText(e.target.value)} />
+            <div className="grid grid-cols-1 gap-2">
+              {[
+                { label: t('editor.presetBold'), cls: 'bg-black text-white font-bold' },
+                { label: t('editor.presetTeal'), cls: 'bg-[#123330] text-weave-teal font-semibold' },
+                { label: t('editor.presetMovie'), cls: 'bg-[#1D1B2B] text-[#D7D0FF] tracking-widest' },
+              ].map((p) => (
+                <div key={p.label} className={cn('rounded-lg border border-weave-line py-4 text-center text-sm', p.cls)}>
+                  {captionText || p.label}
+                  <div className="mt-1 text-[10px] opacity-60">{p.label}</div>
+                </div>
+              ))}
+            </div>
+            <Button variant="default" className="w-full" onClick={() => { addCaptionAtPlayhead(captionText || 'WeaveClip'); flash(t('editor.fxApplied')); }}>
+              <Plus size={13} />{t('editor.addText')}
+            </Button>
+          </div>
+        )}
+
+        {activeTool === 'sticker' && (
+          <div className="space-y-3 overflow-y-auto p-3 weave-scroll">
+            <h3 className="text-[13px] font-semibold">{t('editor.stickerPanelTitle')}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { icon: '✈️', text: 'TOKYO VLOG', asset: 'asset-1' },
+                { icon: '🍜', text: '深夜食堂', asset: 'asset-3' },
+                { icon: '📷', text: 'REC ● 25FPS', asset: 'asset-8' },
+                { icon: '✨', text: 'BEST MOMENT', asset: 'asset-4' },
+              ].map((s) => (
+                <button
+                  key={s.text}
+                  type="button"
+                  onClick={() => { addStickerOverlay(s.asset); flash(t('editor.stickerAdd')); }}
+                  className="flex flex-col items-center gap-1.5 rounded-xl border border-weave-line bg-weave-elev p-3 hover:border-weave-teal/50 cursor-pointer"
+                >
+                  <span className="text-2xl">{s.icon}</span>
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: `${brandColor}22`, color: brandColor }}>{s.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(activeTool === 'effects' || activeTool === 'filter' || activeTool === 'adjust') && (
+          <div className="space-y-3 overflow-y-auto p-3 weave-scroll">
+            <h3 className="text-[13px] font-semibold">
+              {activeTool === 'effects' ? t('editor.effectsPanelTitle') : activeTool === 'filter' ? t('editor.filterPanelTitle') : t('editor.adjustPanelTitle')}
+            </h3>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { label: t('editor.filter1'), img: 'tokyo-street.jpg', b: 0, c: 0 },
+                { label: t('editor.filter2'), img: 'fuji.jpg', b: 8, c: 14 },
+                { label: t('editor.filter3'), img: 'tokyo-night.jpg', b: 12, c: 26 },
+                { label: t('editor.filter4'), img: 'cafe.jpg', b: 16, c: -8 },
+              ].map((f) => (
+                <button
+                  key={f.label}
+                  type="button"
+                  onClick={() => { updateSelectedClip({ brightness: f.b, contrast: f.c }, '应用滤镜'); flash(t('editor.filterApplied')); }}
+                  className="overflow-hidden rounded-lg border border-weave-line bg-weave-elev text-left hover:border-weave-teal/60 cursor-pointer"
+                >
+                  <img src={`/samples/${f.img}`} alt={f.label} className="aspect-video w-full object-cover" />
+                  <div className="px-2 py-1.5 text-[11px] text-weave-txt2">{f.label}</div>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs">
+              <span>{t('editor.inspector.denoise')}</span>
+              <Switch checked={denoise} onCheckedChange={setDenoise} aria-label={t('editor.inspector.denoise')} />
+            </div>
+          </div>
+        )}
+
+        {activeTool === 'transition' && (
+          <div className="space-y-3 overflow-y-auto p-3 weave-scroll">
+            <h3 className="text-[13px] font-semibold">{t('editor.transPanelTitle')}</h3>
+            <p className="text-xs leading-relaxed text-weave-txt3">{t('editor.transDesc')}</p>
+            {['叠化', '闪白', '推近', '硬切卡点'].map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => { splitAtPlayhead(); flash(t('editor.tl.split')); }}
+                className="flex w-full items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs text-weave-txt hover:border-weave-teal/50 cursor-pointer"
+              >
+                <span>{name}</span>
+                <Play size={12} className="text-weave-teal" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeTool === 'ai' && (
+          <div className="space-y-3 overflow-y-auto p-3 weave-scroll">
+            <h3 className="text-[13px] font-semibold text-[#D7D0FF]">{t('editor.aiPanelTitle')}</h3>
+            {[
+              { label: t('editor.aiAction1'), prompt: t('editor.proposal.chip1') },
+              { label: t('editor.aiAction2'), prompt: t('editor.proposal.chip3') },
+              { label: t('editor.aiAction3'), prompt: t('editor.proposal.chip2') },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => sendPromptToAi(item.prompt)}
+                className="flex w-full items-center gap-2 rounded-xl border border-weave-ai/30 bg-weave-ai/10 px-3 py-2.5 text-left text-xs text-[#D7D0FF] hover:bg-weave-ai/20 cursor-pointer"
+              >
+                <Wand2 size={14} className="text-weave-ai" />
+                <span>{item.label}</span>
+              </button>
+            ))}
+            <Badge variant="ai">{t('editor.proposal.header')}</Badge>
+            <Slider value={80} onChange={() => {}} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

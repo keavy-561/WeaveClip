@@ -13,8 +13,6 @@
     "check:i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
-    "@douyinfe/semi-icons": "^2.63.0",
-    "@douyinfe/semi-ui": "^2.63.0",
     "@tanstack/react-query": "^5.62.0",
     "axios": "^1.7.9",
     "i18next": "^26.3.6",
@@ -24,7 +22,16 @@
     "react-i18next": "^17.0.11",
     "react-router-dom": "^6.28.0",
     "zod": "^3.24.1",
-    "zustand": "^5.0.2"
+    "zustand": "^5.0.2",
+    "@assistant-ui/react": "^0.16.0",
+    "@tailwindcss/vite": "^4.1.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "immer": "^10.1.1",
+    "lucide-react": "^0.468.0",
+    "radix-ui": "^1.9.1",
+    "tailwind-merge": "^2.6.0",
+    "tailwindcss": "^4.1.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^7.0.1",
@@ -42,5 +49,6 @@
     "vite": "^6.0.1",
     "vitest": "^4.1.10",
     "webidl": "^0.0.7"
-  }
+  },
+  "packageManager": "pnpm@9.15.9"
 }

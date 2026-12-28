@@ -22,7 +22,7 @@ Thank you for your interest in contributing to WeaveClip! This document provides
 - Follow the existing component structure in `web/src/components/` and `web/src/pages/`
 - Use CSS Modules for all styles (`.module.scss` or `.module.css`)
 - All user-facing text must use i18n keys (no hardcoded strings)
-- Use Semi Design components for all interactive elements
+- Use Tailwind CSS v4 + shadcn-style Radix primitives from `src/components/ui` (Semi Design has been removed)
 - Run `pnpm build` before committing to ensure no build errors
 
 ### Backend (Go)
