@@ -2,7 +2,12 @@ package handler
 
 import (
 	"errors"
+	"fmt"
+	"io"
+	"mime"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,16 +29,16 @@ func NewAssetHandler(assetService *service.AssetService, uploads *service.Upload
 }
 
 type CreateAssetReq struct {
-	Type         string `json:"type" binding:"required"` // video | audio | image
-	StoragePath  string `json:"storagePath" binding:"required"`
-	FileName     string `json:"fileName" binding:"required"`
-	FileSize     int64  `json:"fileSize"`
+	Type         string  `json:"type" binding:"required"` // video | audio | image
+	StoragePath  string  `json:"storagePath" binding:"required"`
+	FileName     string  `json:"fileName" binding:"required"`
+	FileSize     int64   `json:"fileSize"`
 	Duration     float64 `json:"duration"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	ThumbnailURL string `json:"thumbnailUrl"`
+	Width        int     `json:"width"`
+	Height       int     `json:"height"`
+	ThumbnailURL string  `json:"thumbnailUrl"`
 	FPS          float64 `json:"fps"`
-	Codec        string `json:"codec"`
+	Codec        string  `json:"codec"`
 }
 
 // List GET /api/projects/:id/assets
@@ -247,4 +252,43 @@ func MockAssets() []model.Asset {
 		video(7, 3, "sunset_shore.mp4", 20.2, 1080, 1920, 48235520, 4*time.Minute),
 		video(8, 3, "beach_crowd.mp4", 11.9, 1080, 1920, 42949673, 3*time.Minute),
 	}
+}
+
+// Stream GET /api/assets/:id/stream —— 鉴权代理素材原始文件流，供预览台 <video>/<audio> 直接拉取。
+func (h *AssetHandler) Stream(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		BadRequest(c, "invalid asset id")
+		return
+	}
+	uid, _ := c.Get("user_id")
+	uidVal, _ := uid.(uint)
+	asset, err := h.assetService.GetAsset(uint(id), uidVal)
+	if err != nil {
+		NotFound(c, "asset not found")
+		return
+	}
+	reader, err := h.uploads.OpenStream(c.Request.Context(), asset.StoragePath)
+	if err != nil {
+		NotFound(c, "asset stream unavailable")
+		return
+	}
+	defer reader.Close()
+
+	contentType := mime.TypeByExtension(filepath.Ext(asset.FileName))
+	if contentType == "" {
+		switch asset.Type {
+		case "video":
+			contentType = "video/mp4"
+		case "audio":
+			contentType = "audio/mpeg"
+		default:
+			contentType = "application/octet-stream"
+		}
+	}
+	c.Header("Content-Type", contentType)
+	c.Header("Cache-Control", "private, max-age=300")
+	c.Header("Content-Disposition", fmt.Sprintf("inline; filename*=UTF-8''%s", url.PathEscape(asset.FileName)))
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, reader)
 }

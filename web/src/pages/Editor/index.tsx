@@ -15,6 +15,8 @@ import { BrandMark } from '@/components/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { isRealApiMode } from '@/lib/utils';
 import { loadEditorProject, saveEditorTimeline } from '@/services/realWorkflow';
+import { generateService } from '@/services/generateService';
+import { Sparkles } from 'lucide-react';
 
 export function EditorPage() {
   const { t } = useAppTranslation();
@@ -23,6 +25,11 @@ export function EditorPage() {
   const [loadingProject, setLoadingProject] = useState(isRealApiMode());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [genBanner, setGenBanner] = useState<{
+    kind: 'processing' | 'done' | 'manual' | 'error' | 'need_input';
+    message: string;
+  } | null>(null);
+  const genReloadRef = useRef<(() => Promise<void>) | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const savedVersionRef = useRef<number>(useEditorStore.getState().version);
   const dslVersion = useEditorStore((s) => s.version);
@@ -65,6 +72,63 @@ export function EditorPage() {
         if (!cancelled) setLoadingProject(false);
       });
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  // 追踪从创作页发起的 /generate 异步任务：展示进度并在未发生手动改动时自动加载成片
+  useEffect(() => {
+    if (!isRealApiMode()) return;
+    let raw: string | null = null;
+    try { raw = sessionStorage.getItem(`weaveclip-gen-${projectId}`); } catch { /* ignore */ }
+    if (!raw) return;
+    let generationId = '';
+    try { generationId = String((JSON.parse(raw) as { generationId?: string }).generationId || ''); } catch { /* ignore */ }
+    if (!generationId) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const startVersion = useEditorStore.getState().version;
+    setGenBanner({ kind: 'processing', message: t('editor.genRunning') });
+
+    const loadGenerated = async () => {
+      await loadEditorProject(projectId);
+      savedVersionRef.current = useEditorStore.getState().version;
+      setSaveState('saved');
+      try { sessionStorage.removeItem(`weaveclip-gen-${projectId}`); } catch { /* ignore */ }
+      if (!cancelled) setGenBanner({ kind: 'done', message: t('editor.genLoaded') });
+    };
+    genReloadRef.current = loadGenerated;
+
+    const stop = () => { if (timer) clearInterval(timer); };
+    timer = setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const st = await generateService.status(generationId);
+        if (cancelled) return;
+        if (st.status === 'completed') {
+          stop();
+          const editedInBetween = useEditorStore.getState().version !== startVersion;
+          if (editedInBetween) {
+            try { sessionStorage.removeItem(`weaveclip-gen-${projectId}`); } catch { /* ignore */ }
+            setGenBanner({ kind: 'manual', message: t('editor.genDoneManual') });
+          } else {
+            await loadGenerated();
+          }
+        } else if (st.status === 'failed') {
+          stop();
+          try { sessionStorage.removeItem(`weaveclip-gen-${projectId}`); } catch { /* ignore */ }
+          setGenBanner({ kind: 'error', message: `${t('editor.genFailed')}: ${st.error || ''}` });
+        } else if (st.status === 'need_input') {
+          stop();
+          try { sessionStorage.removeItem(`weaveclip-gen-${projectId}`); } catch { /* ignore */ }
+          setGenBanner({ kind: 'need_input', message: `${t('editor.genNeedInput')}: ${(st.questions || []).join(' / ')}` });
+        }
+      } catch {
+        // 单次查询失败继续轮询（最长由浏览器会话自然结束或用户关闭页面）
+      }
+    }, 1500);
+
+    return () => { cancelled = true; stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
@@ -211,6 +275,32 @@ export function EditorPage() {
           </Button>
         </div>
       </header>
+
+      {genBanner && (
+        <div
+          className="flex items-center justify-between gap-3 border-b border-weave-ai/25 bg-[#1D1B2B] px-4 py-1.5 text-xs"
+          data-testid="gen-status-banner"
+        >
+          <span className={genBanner.kind === 'error' ? 'text-red-300' : 'flex items-center gap-1.5 text-[#D7D0FF]'}>
+            {genBanner.kind === 'processing' && <Loader2 size={12} className="animate-spin text-weave-ai" />}
+            {genBanner.kind !== 'error' && genBanner.kind !== 'processing' && <Sparkles size={12} className="text-weave-ai" />}
+            {genBanner.message}
+          </span>
+          <span className="flex items-center gap-2">
+            {genBanner.kind === 'manual' && (
+              <button
+                type="button"
+                data-testid="gen-load-btn"
+                onClick={() => { void genReloadRef.current?.(); }}
+                className="rounded bg-weave-ai px-2 py-0.5 text-[11px] font-medium text-white hover:brightness-110 cursor-pointer"
+              >
+                {t('editor.genLoadBtn')}
+              </button>
+            )}
+            <button type="button" onClick={() => setGenBanner(null)} className="text-weave-txt3 hover:text-weave-txt cursor-pointer">✕</button>
+          </span>
+        </div>
+      )}
 
       {(loadError || notice) && (
         <div className="flex items-center justify-between border-b border-weave-line bg-weave-elev px-4 py-1.5 text-xs" data-testid="editor-banner">

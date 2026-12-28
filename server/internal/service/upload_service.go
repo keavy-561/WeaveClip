@@ -296,3 +296,37 @@ func (s *UploadService) DecorateThumbnail(asset *model.Asset) {
 		asset.ThumbnailURL = u
 	}
 }
+
+// OpenStream 打开素材底层对象读取流（用于编辑器鉴权代理播放/预览）。
+func (s *UploadService) OpenStream(ctx context.Context, storagePath string) (io.ReadCloser, error) {
+	if storagePath == "" {
+		return nil, ErrAssetNotFound
+	}
+	if strings.HasPrefix(storagePath, "http://") || strings.HasPrefix(storagePath, "https://") {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, storagePath, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			resp.Body.Close()
+			return nil, ErrAssetNotFound
+		}
+		return resp.Body, nil
+	}
+	if s.store == nil {
+		return nil, ErrAssetNotFound
+	}
+	key := storagePath
+	if strings.HasPrefix(storagePath, "/mock/") {
+		key = strings.TrimPrefix(storagePath, "/")
+	}
+	rc, err := s.store.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return rc, nil
+}

@@ -1,0 +1,54 @@
+package service
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/weaveclip/server/internal/ai"
+	"github.com/weaveclip/server/internal/model"
+	"gorm.io/datatypes"
+)
+
+func TestPostProcessDSLEnrichesCanvasCaptionsAndBGM(t *testing.T) {
+	rawDoc := ai.DSLTimeline{
+		Version: "1.0", FPS: 30, Duration: 4,
+		Canvas: ai.DSLCanvas{Width: 1080, Height: 1920},
+		Tracks: []ai.DSLTrack{{
+			ID: "v1-main", Type: "video",
+			Clips: []ai.DSLClip{{ID: "c1", AssetID: "10", Start: 0, End: 4}},
+		}},
+	}
+	raw, _ := json.Marshal(rawDoc)
+	auto := true
+	assets := []model.Asset{{
+		ID: 10, Type: "video", Duration: 10,
+		Analysis: datatypes.JSON(`{"transcript":{"text":"欢迎来到织剪","segments":[{"start":0.5,"end":2.5,"text":"欢迎来到织剪"}]}}`),
+	}}
+	all := append(append([]model.Asset{}, assets...), model.Asset{ID: 99, Type: "audio", Duration: 20})
+	svc := &GenerateService{}
+	out := svc.postProcessDSL(raw, assets, all, GenerateOptions{AspectRatio: "16:9", AutoCaption: &auto, AutoMusic: &auto})
+
+	var doc ai.DSLTimeline
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Canvas.Width != 1920 || doc.Canvas.Height != 1080 {
+		t.Fatalf("canvas not updated: %+v", doc.Canvas)
+	}
+	textClips := 0
+	audioClips := 0
+	for _, tr := range doc.Tracks {
+		if tr.Type == "text" {
+			textClips += len(tr.Clips)
+		}
+		if tr.Type == "audio" {
+			audioClips += len(tr.Clips)
+		}
+	}
+	if textClips != 1 || audioClips != 1 {
+		t.Fatalf("expected 1 caption and 1 bgm clip, got text=%d audio=%d", textClips, audioClips)
+	}
+	if err := doc.Validate(); err != nil {
+		t.Fatalf("post processed dsl invalid: %v", err)
+	}
+}

@@ -165,7 +165,7 @@ describe('Real API mode end-to-end wiring (batch 2)', () => {
     expect(presignSpy).toHaveBeenCalledWith('555', expect.objectContaining({ fileName: 'a.mp4', type: 'video' }));
     expect(uploadSpy).toHaveBeenCalled();
     expect(confirmSpy).toHaveBeenCalledWith('555', '888');
-    expect(genSpy).toHaveBeenCalledWith('555', { prompt: '东京夜游' });
+    expect(genSpy).toHaveBeenCalledWith('555', { prompt: '东京夜游', aspectRatio: '9:16', durationSec: 30, autoCaption: true, autoMusic: true });
   });
 
   it('chatAdapter real mode sends dryRun:true and normalizes returned Go operations', async () => {

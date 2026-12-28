@@ -1,3 +1,4 @@
+import type { AssetAnalysis } from "./asset";
 export interface ApiResponse<T> {
   success: boolean;
   data: T;
@@ -12,21 +13,15 @@ export interface PaginatedResponse<T> {
 }
 
 export interface AnalyzeStatus {
-  status: 'pending' | 'analyzing' | 'processing' | 'completed' | 'failed';
+  analysisId?: number | string;
+  status: string;
   progress: number;
-  results?: {
-    clipsAnalyzed: number;
-    speakersDetected: number;
-    transcriptGenerated: boolean;
-    scenesIdentified: boolean;
-    bestMomentsFound: boolean;
-    summary: {
-      strongMoments: number;
-      talkingHead: number;
-      bRoll: number;
-      duplicates: number;
-    };
-  };
+  error?: string;
+  results?: Array<{
+    assetId: number | string;
+    fileName: string;
+    analysis: AssetAnalysis;
+  }>;
 }
 
 export interface RenderStatus {

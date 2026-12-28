@@ -23,12 +23,16 @@ export interface GenerateAnswer {
 export interface GenerateRequest {
   prompt: string;
   answers?: GenerateAnswer[];
+  aspectRatio?: '16:9' | '9:16' | '1:1' | string;
+  durationSec?: number;
+  autoCaption?: boolean;
+  autoMusic?: boolean;
 }
 
 /** 对齐后端 GET /api/generations/:id 响应（工单 B12 契约） */
 export interface GenerateResponse {
-  generationId: string;
-  projectId: number;
+  generationId: string | number;
+  projectId?: number;
   status: 'pending' | 'processing' | 'need_input' | 'completed' | 'failed';
   prompt?: string;
   timeline?: VideoDSL;

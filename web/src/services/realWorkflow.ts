@@ -83,6 +83,8 @@ export async function createProjectFromBrief(opts: {
   styleLabel: string;
   ratio: '16:9' | '9:16' | '1:1';
   durationSec: number;
+  autoCaption?: boolean;
+  autoMusic?: boolean;
   files: File[];
 }): Promise<{ projectId: string; warning: string | null }> {
   const cleanPrompt = opts.prompt.trim() || '未命名视频创作';
@@ -106,7 +108,16 @@ export async function createProjectFromBrief(opts: {
   let warning: string | null = null;
   if (uploadedCount > 0) {
     try {
-      await generateService.start(projectId, { prompt: cleanPrompt });
+      const res = await generateService.start(projectId, {
+        prompt: cleanPrompt,
+        aspectRatio: opts.ratio,
+        durationSec: opts.durationSec,
+        autoCaption: opts.autoCaption ?? true,
+        autoMusic: opts.autoMusic ?? true,
+      });
+      try {
+        sessionStorage.setItem(`weaveclip-gen-${projectId}`, JSON.stringify({ generationId: String(res.generationId), startedAt: Date.now() }));
+      } catch { /* ignore */ }
     } catch (err) {
       warning = err instanceof Error ? err.message : 'AI generation could not be started automatically.';
     }

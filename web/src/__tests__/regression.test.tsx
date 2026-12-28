@@ -202,19 +202,32 @@ describe('Codex review regression fixes', () => {
     vi.spyOn(timelineService, 'save').mockResolvedValue({ version: 2 } as never);
     vi.spyOn(gen.renderService, 'start').mockResolvedValue({ renderId: 77, status: 'rendering' });
     vi.spyOn(gen.renderService, 'status').mockResolvedValue({ status: 'completed', progress: 100, downloadUrl: 'https://cdn.example.com/renders/77.mp4' });
+    const downloadSpy = vi.spyOn(gen.renderService, 'download').mockResolvedValue(new Blob(['mp4'], { type: 'video/mp4' }));
+    const origCreateObjectURL = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-mp4');
+    URL.revokeObjectURL = vi.fn();
     const openSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-    useEditorStore.getState().setExportOpen(true);
-    render(<ExportDrawer projectId="1" />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /开始导出/ }));
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
-    });
-    expect(screen.getByTestId('export-download-btn').textContent).toContain('下载成片视频');
-    fireEvent.click(screen.getByTestId('export-download-btn'));
-    expect(openSpy).toHaveBeenCalled();
-    vi.useRealTimers();
+    try {
+      useEditorStore.getState().setExportOpen(true);
+      render(<ExportDrawer projectId="1" />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /开始导出/ }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(screen.getByTestId('export-download-btn').textContent).toContain('下载成片视频');
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('export-download-btn'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(downloadSpy).toHaveBeenCalledWith('77');
+      expect(openSpy).toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      vi.useRealTimers();
+    }
   });
 });

@@ -9,16 +9,17 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { cn, isRealApiMode } from '@/lib/utils';
 import { createProjectFromBrief } from '@/services/realWorkflow';
+import { aiOutlineService, buildLocalOutline, type OutlineSceneItem } from '@/services/aiOutlineService';
 
-const SCENES = [
-  { key: 1, img: 'tokyo-night.jpg', range: '00:00 – 00:05', titleKey: 'create.scene1' },
-  { key: 2, img: 'shibuya.jpg', range: '00:05 – 00:17', titleKey: 'create.scene2' },
-  { key: 3, img: 'ramen.jpg', range: '00:17 – 00:32', titleKey: 'create.scene3' },
-  { key: 4, img: 'fuji.jpg', range: '00:32 – 00:45', titleKey: 'create.scene4' },
-] as const;
+const SCENE_IMAGES = ['tokyo-night.jpg', 'shibuya.jpg', 'ramen.jpg', 'fuji.jpg'];
+
+const fmtClock = (sec: number) => {
+  const s = Math.max(0, Math.round(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
 
 export function CreatePage() {
-  const { t } = useAppTranslation();
+  const { t, language } = useAppTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const setAspectRatio = useEditorStore((s) => s.setAspectRatio);
@@ -39,13 +40,45 @@ export function CreatePage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const runOutline = () => {
+  const durationSec = [15, 30, 45][duration] || 30;
+  const styleLabels = [t('create.style1'), t('create.style2'), t('create.style3'), t('create.style4')];
+  const styleLabel = styleLabels[style] || 'cinematic';
+  const [scenes, setScenes] = useState<OutlineSceneItem[]>(() =>
+    buildLocalOutline(params.get('prompt') || t('create.defaultPromptSeed'), '16:9', 30, 'cinematic').scenes
+  );
+  const [outlineSource, setOutlineSource] = useState<'llm' | 'heuristic' | null>(null);
+  const [outlineError, setOutlineError] = useState<string | null>(null);
+
+  const runOutline = async () => {
     setPlanning(true);
     setGenerated(false);
-    setTimeout(() => {
-      setPlanning(false);
+    setOutlineError(null);
+    try {
+      const fullPrompt = (extra ? `${prompt}（${extra}）` : prompt).trim();
+      if (!fullPrompt) {
+        setOutlineError(t('create.promptRequired'));
+        setPlanning(false);
+        setGenerated(true);
+        return;
+      }
+      const res = await aiOutlineService.generate({
+        prompt: fullPrompt,
+        ratio,
+        durationSec,
+        style: styleLabel,
+        language: language || 'zh',
+      });
+      if (res.scenes && res.scenes.length > 0) {
+        setScenes(res.scenes);
+        setOutlineSource(res.source);
+      }
       setGenerated(true);
-    }, 650);
+    } catch (err) {
+      setOutlineError(err instanceof Error ? err.message : t('create.outlineError'));
+      setGenerated(true);
+    } finally {
+      setPlanning(false);
+    }
   };
 
   const enterEditor = async () => {
@@ -65,6 +98,8 @@ export function CreatePage() {
         styleLabel,
         ratio,
         durationSec,
+        autoCaption,
+        autoMusic,
         files: localFiles,
       });
       if (warning) {
@@ -216,9 +251,16 @@ export function CreatePage() {
                 <Film size={17} className="text-weave-teal" />
                 {t('create.previewTitle')}
               </h2>
-              <Badge variant="teal">{ratio} · {t('create.dur2')}</Badge>
+              <Badge variant="teal">{ratio} · {durationSec}s</Badge>
             </div>
-            <p className="mt-1.5 text-xs text-weave-txt3">{t('create.outlineReady')}</p>
+            <p className="mt-1.5 text-xs text-weave-txt3">
+              {outlineSource === 'llm' ? t('create.outlineSourceLlm') : outlineSource === 'heuristic' ? t('create.outlineSourceHeuristic') : t('create.outlineReady')}
+            </p>
+            {outlineError && (
+              <div className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300" data-testid="outline-error">
+                {outlineError}
+              </div>
+            )}
 
             {planning ? (
               <div className="flex flex-1 flex-col items-center justify-center py-20 text-weave-ai">
@@ -227,24 +269,29 @@ export function CreatePage() {
               </div>
             ) : (
               <div className="mt-4 space-y-3" data-testid="storyboard-list">
-                {SCENES.map((sc, idx) => (
-                  <div key={sc.key} className="flex items-center gap-3.5 rounded-xl border border-weave-line bg-[#151619] p-2.5 animate-fade-up">
-                    <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-lg">
-                      <img src={`/samples/${sc.img}`} alt={t(sc.titleKey)} className="h-full w-full object-cover" />
-                      <span className="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded bg-black/70 font-mono text-[10px] font-bold text-weave-teal">{idx + 1}</span>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-semibold text-weave-txt">{t(sc.titleKey)}</div>
-                      <div className="mt-1 font-mono text-[11px] text-weave-teal tabular-nums">{sc.range}</div>
-                      <div className="mt-1.5 text-[11px] text-weave-txt3">
-                        {autoCaption && 'CC '}
-                        {autoMusic && 'Beat Sync '}
-                        {style === 0 ? t('create.style1') : style === 1 ? t('create.style2') : style === 2 ? t('create.style3') : t('create.style4')}
-                        {extraCount > 0 && ` · +${extraCount}`}
+                {scenes.map((sc, idx) => {
+                  const prevSum = scenes.slice(0, idx).reduce((acc, s) => acc + (s.durationSec || 0), 0);
+                  const range = `${fmtClock(prevSum)} – ${fmtClock(prevSum + (sc.durationSec || 0))}`;
+                  return (
+                    <div key={`${sc.title}-${idx}`} className="flex items-center gap-3.5 rounded-xl border border-weave-line bg-[#151619] p-2.5 animate-fade-up" data-testid={`outline-scene-${idx}`}>
+                      <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-lg">
+                        <img src={`/samples/${SCENE_IMAGES[idx % SCENE_IMAGES.length]}`} alt={sc.title} className="h-full w-full object-cover" />
+                        <span className="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded bg-black/70 font-mono text-[10px] font-bold text-weave-teal">{idx + 1}</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] font-semibold text-weave-txt" title={sc.title}>{sc.title}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-weave-teal tabular-nums">{range}</div>
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-weave-txt2">{sc.summary}</p>
+                        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-weave-txt3">
+                          {autoCaption && <span>CC</span>}
+                          {autoMusic && <span>BGM</span>}
+                          <span className="truncate">{sc.visual}</span>
+                          {extraCount > 0 && <span>· +{extraCount}</span>}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

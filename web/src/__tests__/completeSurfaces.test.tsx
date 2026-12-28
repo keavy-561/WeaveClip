@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { Routes, Route } from 'react-router-dom';
+import { render, renderOriginal } from '@/utils/test-utils';
+import { MemoryRouter } from 'react-router-dom';
+import { I18nProvider } from '@/contexts/I18nContext';
+import { LoginPage } from '@/pages/Login';
+import { CreatePage } from '@/pages/Create';
+import { EditorPage } from '@/pages/Editor';
+import { PreviewStage } from '@/components/editor/PreviewStage';
+import { AssetInsightSection } from '@/components/editor/AssetInsightSection';
+import { authService } from '@/services/authService';
+import { aiOutlineService } from '@/services/aiOutlineService';
+import { generateService } from '@/services/generateService';
+import { analyzeService, assetService } from '@/services/assetService';
+import { timelineService } from '@/services/timelineService';
+import { projectService } from '@/services/projectService';
+import { createProjectFromBrief } from '@/services/realWorkflow';
+import { watchRenderProgress, buildRenderWsUrl } from '@/services/renderProgress';
+import { targetMediaTime } from '@/components/editor/SyncedClipMedia';
+import { mapTranscriptsToTimeline, insertHighlightSegment, insertTranscriptCaptionClips } from '@/utils/insightInsert';
+import { useEditorStore } from '@/stores/editorStore';
+import type { Asset } from '@/types/asset';
+import { createEmptyEditorDSL } from '@/utils/dslAdapter';
+
+const makeAsset = (id: string, extra: Partial<Asset> = {}): Asset => ({
+  id, projectId: '77', type: 'video', storagePath: `uploads/${id}.mp4`, fileName: `clip-${id}.mp4`,
+  fileSize: 1000, duration: 20, width: 1920, height: 1080, thumbnailUrl: null, fps: 30, codec: 'h264',
+  playbackUrl: null, transcript: null, metadata: null, analysis: null, createdAt: '', ...extra,
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('Login register + auto login', () => {
+  it('registers then logs in to obtain JWT', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    const reg = vi.spyOn(authService, 'register').mockResolvedValue({
+      id: '9', email: 'new@weaveclip.app', name: 'Nia', createdAt: '', updatedAt: '',
+    });
+    const login = vi.spyOn(authService, 'login').mockResolvedValue({
+      token: 'jwt-reg-token',
+      user: { id: '9', email: 'new@weaveclip.app', createdAt: '', updatedAt: '' },
+    });
+    render(<Routes><Route path="/" element={<LoginPage />} /><Route path="/" element={<div>home</div>} /></Routes>);
+    fireEvent.click(screen.getByTestId('tab-register'));
+    const emailInput = screen.getAllByRole('textbox')[0];
+    fireEvent.change(emailInput, { target: { value: 'new@weaveclip.app' } });
+    fireEvent.change(document.querySelector('input[type="password"]') as HTMLInputElement, { target: { value: 'secret123' } });
+    fireEvent.change(screen.getByTestId('register-name'), { target: { value: 'Nia' } });
+    fireEvent.click(screen.getByTestId('auth-submit'));
+
+    await waitFor(() => expect(reg).toHaveBeenCalledWith('new@weaveclip.app', 'secret123', 'Nia'));
+    expect(login).toHaveBeenCalledWith('new@weaveclip.app', 'secret123');
+    await waitFor(() => expect(localStorage.getItem('weaveclip-token')).toBe('jwt-reg-token'));
+  });
+});
+
+describe('Create outline via real AI service', () => {
+  it('renders LLM outline scenes and shows errors on failure', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    const gen = vi.spyOn(aiOutlineService, 'generate').mockResolvedValueOnce({
+      title: '海边日出四幕',
+      source: 'llm',
+      scenes: [
+        { title: '破晓微光', summary: '海平线泛起第一缕光', visual: '广角慢推', durationSec: 6 },
+        { title: '浪花奔涌', summary: '潮水漫过礁石', visual: '低机位特写', durationSec: 8 },
+        { title: '跃出地平线', summary: '太阳跃出云层', visual: '仰拍升格', durationSec: 10 },
+        { title: '金辉铺满海面', summary: '光影收束留白', visual: '航拍拉远', durationSec: 6 },
+      ],
+    });
+    render(<Routes><Route path="/" element={<CreatePage />} /></Routes>);
+    const promptBox = document.querySelector('textarea') as HTMLTextAreaElement;
+    fireEvent.change(promptBox, { target: { value: '拍一段海边日出短片' } });
+    fireEvent.click(screen.getByRole('button', { name: /生成大纲|Generate outline|大纲/ }));
+
+    await screen.findByText('破晓微光');
+    expect(screen.getByTestId('outline-scene-3').textContent).toContain('金辉铺满海面');
+    expect(gen).toHaveBeenCalledWith(expect.objectContaining({ prompt: '拍一段海边日出短片' }));
+
+    gen.mockRejectedValueOnce(new Error('LLM quota exceeded'));
+    fireEvent.click(screen.getByRole('button', { name: /生成大纲|Generate outline|大纲/ }));
+    await screen.findByTestId('outline-error');
+    expect(screen.getByTestId('outline-error').textContent).toContain('LLM quota exceeded');
+  });
+
+  it('createProjectFromBrief passes ratio/duration/caption/music and stores generationId', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    vi.spyOn(projectService, 'create').mockResolvedValue({
+      id: '555', name: 'brief', status: 'draft', duration: 30, aspectRatio: '9:16', style: '电影感', createdAt: '', updatedAt: '',
+    });
+    vi.spyOn(assetService, 'presign').mockResolvedValue({ uploadUrl: 'https://x/put', assetId: '888' });
+    vi.spyOn(assetService, 'uploadToPresigned').mockResolvedValue();
+    vi.spyOn(assetService, 'confirm').mockResolvedValue(makeAsset('888', { projectId: '555' }));
+    const gs = vi.spyOn(generateService, 'start').mockResolvedValue({
+      generationId: 321, status: 'processing',
+    });
+    await createProjectFromBrief({
+      prompt: '海边日出', styleLabel: '电影感', ratio: '9:16', durationSec: 30, autoCaption: false, autoMusic: true,
+      files: [new File(['abc'], 'a.mp4', { type: 'video/mp4' })],
+    });
+    expect(gs).toHaveBeenCalledWith('555', expect.objectContaining({
+      aspectRatio: '9:16', durationSec: 30, autoCaption: false, autoMusic: true,
+    }));
+    expect(JSON.parse(sessionStorage.getItem('weaveclip-gen-555') || '{}').generationId).toBe('321');
+  });
+});
+
+describe('/generate editor tracking', () => {
+  it('polls generationId and reloads timeline on completion when user has not edited', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    sessionStorage.setItem('weaveclip-gen-77', JSON.stringify({ generationId: '321' }));
+    const dsl = { version: '1.0', fps: 30, duration: 4, canvas: { width: 1920, height: 1080 }, tracks: [] };
+    vi.spyOn(projectService, 'get').mockResolvedValue({
+      id: '77', name: '生成项目', status: 'draft', duration: 4, aspectRatio: '16:9', style: 'cinematic', createdAt: '', updatedAt: '',
+    });
+    vi.spyOn(timelineService, 'get').mockResolvedValue({ id: 1, projectId: 77, version: 1, timelineJson: dsl, createdAt: '', updatedAt: '' } as never);
+    vi.spyOn(timelineService, 'save').mockResolvedValue({ id: 2, projectId: 77, version: 2, timelineJson: dsl, createdAt: '', updatedAt: '' } as never);
+    vi.spyOn(assetService, 'list').mockResolvedValue([]);
+    const statusSpy = vi.spyOn(generateService, 'status').mockResolvedValue({
+      generationId: 321, status: 'completed', timelineVersion: 2,
+    } as never);
+
+    renderOriginal(
+      <MemoryRouter initialEntries={['/editor/77']}>
+        <I18nProvider>
+          <Routes><Route path="/editor/:projectId" element={<EditorPage />} /></Routes>
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(statusSpy).toHaveBeenCalledWith('321'), { timeout: 5000 });
+    await screen.findByTestId('gen-status-banner');
+    await waitFor(() => expect(sessionStorage.getItem('weaveclip-gen-77')).toBeNull(), { timeout: 6000 });
+  }, 15000);
+});
+
+describe('Render WebSocket progress + HTTP fallback client', () => {
+  it('parses WS progress and completed frames and closes socket', () => {
+    localStorage.setItem('weaveclip-token', 'tok123');
+    const instances: FakeWS[] = [];
+    class FakeWS {
+      url: string;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      closed = false;
+      constructor(url: string) { this.url = url; instances.push(this); }
+      close() { this.closed = true; }
+    }
+    vi.stubGlobal('WebSocket', FakeWS as unknown as typeof WebSocket);
+
+    const onProgress = vi.fn();
+    const onDone = vi.fn();
+    const onError = vi.fn();
+    const stop = watchRenderProgress('88', { onProgress, onDone, onError });
+    expect(instances).toHaveLength(1);
+    expect(instances[0].url).toContain('/ws/render/88?token=tok123');
+    expect(buildRenderWsUrl('88')).toContain('ws://');
+
+    instances[0].onmessage?.({ data: JSON.stringify({ type: 'progress', progress: 42, status: 'rendering' }) });
+    expect(onProgress).toHaveBeenCalledWith(42, 'rendering');
+    instances[0].onmessage?.({ data: JSON.stringify({ type: 'completed', progress: 100, downloadPath: '/api/renders/88/download' }) });
+    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ downloadPath: '/api/renders/88/download' }));
+    expect(instances[0].closed).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+    stop();
+  });
+});
+
+describe('Transcript caption & highlight pure logic + store undo', () => {
+  it('maps transcript segments respecting trim & speed and skips overlapping captions', () => {
+    const base = createEmptyEditorDSL(10, '16:9');
+    base.tracks = base.tracks.map((t) => t.id === 'v1-main'
+      ? { ...t, clips: [{ id: 'c1', assetId: '10', start: 2, duration: 4, sourceStart: 2, speed: 2 }] } : t);
+    const asset = makeAsset('10', {
+      analysis: { transcript: { segments: [
+        { start: 1, end: 2.2, text: '入点前忽略大部分' },
+        { start: 3, end: 5, text: '有效台词' },
+      ] } },
+    });
+    const items = mapTranscriptsToTimeline(base, [asset]);
+    expect(items).toHaveLength(2);
+    expect(items[1].start).toBeCloseTo(2.5, 2);
+
+    const r = insertTranscriptCaptionClips(base, [
+      ...items, { start: items[1].start + 0.2, end: items[1].end + 0.2, text: '重叠应丢弃' },
+    ]);
+    expect(r.addedCount).toBe(2);
+
+    const h = insertHighlightSegment(r.dsl, { assetId: '10', sourceStart: 8, duration: 3 });
+    const main = h.dsl.tracks.find((t) => t.id === 'v1-main')!;
+    expect(main.clips).toHaveLength(2);
+    expect(main.clips[1].sourceStart).toBe(8);
+    expect(main.clips[1].start).toBeGreaterThanOrEqual(6);
+  });
+
+  it('targetMediaTime computes source timestamp with trimIn and speed', () => {
+    expect(targetMediaTime({ id: 'c', start: 5, duration: 4, sourceStart: 3, speed: 2 }, 6)).toBe(5);
+  });
+
+  it('store actions push undo snapshots', () => {
+    const s0 = createEmptyEditorDSL(10, '16:9');
+    useEditorStore.setState({ dsl: s0, past: [], future: [], version: 0, assets: [makeAsset('10')] });
+    const added = useEditorStore.getState().addTranscriptCaptions([{ start: 0, end: 2, text: '字幕A' }]);
+    expect(added).toBe(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().dsl.tracks.find((t) => t.type === 'caption')!.clips).toHaveLength(0);
+  });
+});
+
+describe('Preview <video> real playback', () => {
+  it('renders a <video> element for active video asset with blob url', () => {
+    const d = createEmptyEditorDSL(10, '16:9');
+    d.tracks = d.tracks.map((t) => t.id === 'v1-main'
+      ? { ...t, clips: [{ id: 'c1', assetId: '10', start: 0, duration: 10, sourceStart: 0, speed: 1 }] } : t);
+    useEditorStore.setState({
+      dsl: d,
+      assets: [makeAsset('10', { playbackUrl: 'blob:mock-video-url' })],
+      projectId: '77',
+      playhead: 1,
+      playing: false,
+    });
+    render(<PreviewStage />);
+    const vid = screen.getByTestId('preview-video') as HTMLVideoElement;
+    expect(vid.tagName).toBe('VIDEO');
+    expect(vid.getAttribute('src')).toBe('blob:mock-video-url');
+  });
+});
+
+describe('Asset insight panel end-to-end (mocked services)', () => {
+  it('runs analyze, lists strong moments & transcript, inserts captions & highlight', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    useEditorStore.setState({
+      projectId: '77',
+      dsl: (() => {
+        const d = createEmptyEditorDSL(20, '16:9');
+        d.tracks = d.tracks.map((t) => t.id === 'v1-main'
+          ? { ...t, clips: [{ id: 'c1', assetId: '10', start: 0, duration: 5, sourceStart: 0, speed: 1 }] } : t);
+        return d;
+      })(),
+      assets: [makeAsset('10')],
+      past: [],
+    });
+    vi.spyOn(analyzeService, 'start').mockResolvedValue({ analysisId: '12', status: 'pending' });
+    vi.spyOn(analyzeService, 'status').mockResolvedValue({
+      analysisId: 12, status: 'completed', progress: 100,
+      results: [{
+        assetId: 10, fileName: 'clip-10.mp4',
+        analysis: {
+          clipsAnalyzed: 3,
+          transcript: { text: '开场白', segments: [{ start: 0.5, end: 2.5, text: '开场白' }] },
+          vision: { strongMoments: [{ time: 6, reason: '烟花绽放' }] },
+        },
+      }],
+    });
+    vi.spyOn(assetService, 'list').mockResolvedValue([]);
+
+    render(<AssetInsightSection projectId="77" />);
+    fireEvent.click(screen.getByTestId('start-analyze-btn'));
+
+    await screen.findByTestId('highlight-btn-10-0', {}, { timeout: 5000 });
+    await waitFor(() => expect((screen.getByTestId('transcript-caption-btn') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('transcript-caption-btn'));
+    const capClips = useEditorStore.getState().dsl.tracks.find((t) => t.type === 'caption')!.clips;
+    expect(capClips.some((c) => c.text === '开场白')).toBe(true);
+
+    const prevLen = useEditorStore.getState().dsl.tracks.find((t) => t.id === 'v1-main')!.clips.length;
+    fireEvent.click(screen.getByTestId('highlight-btn-10-0'));
+    const mainClips = useEditorStore.getState().dsl.tracks.find((t) => t.id === 'v1-main')!.clips;
+    expect(mainClips.length).toBe(prevLen + 1);
+    expect(mainClips[mainClips.length - 1].sourceStart).toBe(5); // 6 - 1
+  }, 12000);
+});

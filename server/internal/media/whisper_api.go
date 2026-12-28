@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -121,4 +122,18 @@ func isOpenAIAudioExt(p string) bool {
 		return true
 	}
 	return false
+}
+
+// ErrWhisperUnavailable 本地 whisper CLI 与 Whisper API Key 均不可用。
+var ErrWhisperUnavailable = errors.New("whisper not available")
+
+// TranscribeAuto 优先使用本地 whisper CLI，否则在有 OpenAI 兼容 Key 时走 Whisper API。
+func TranscribeAuto(ctx context.Context, localFile, apiKey, baseURL string) (map[string]any, error) {
+	if whisperPath, err := exec.LookPath("whisper"); err == nil {
+		return Transcribe(ctx, whisperPath, localFile)
+	}
+	if strings.TrimSpace(apiKey) != "" {
+		return TranscribeWithAPI(ctx, apiKey, baseURL, "", localFile)
+	}
+	return nil, ErrWhisperUnavailable
 }

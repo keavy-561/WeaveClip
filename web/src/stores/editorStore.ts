@@ -4,6 +4,7 @@ import type { Clip, EditingOperation, VideoDSL } from '@/types/timeline';
 import type { Asset } from '@/types/asset';
 import { createDefaultDSL, MOCK_ASSETS } from '@/data/mockProject';
 import { applyOperations, findClipAtPlayhead, recalcDuration, revertOperations, snapPosition } from '@/utils/timelineOps';
+import { insertHighlightSegment, insertTranscriptCaptionClips } from '@/utils/insightInsert';
 
 export interface ProposalLine {
   label: string;
@@ -77,6 +78,8 @@ interface EditorState {
   addStickerOverlay: (assetId: string) => void;
   addAssetToTimeline: (assetId: string, trackId?: string) => void;
   addCaptionAtPlayhead: (text: string) => void;
+  insertHighlightClip: (assetId: string, sourceStart: number, duration: number) => boolean;
+  addTranscriptCaptions: (items: Array<{ start: number; end: number; text: string }>) => number;
 
   registerProposal: (proposal: ProposalCardData) => void;
   previewProposal: (proposalId: string) => void;
@@ -358,6 +361,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
         { operation: 'add_caption', text, start, end: start + 3, style: { font: 'Noto Sans SC', size: 48, color: '#FFFFFF', position: 'bottom', animation: 'fadeIn' } },
       ]);
       set((st) => ({ dsl: next, version: st.version + 1 }));
+    },
+
+    insertHighlightClip: (assetId, sourceStart, duration) => {
+      const res = insertHighlightSegment(get().dsl, { assetId, sourceStart, duration });
+      if (!res.added) return false;
+      pushSnapshot('插入 AI 高光片段');
+      set((st) => ({ dsl: res.dsl, version: st.version + 1 }));
+      return true;
+    },
+
+    addTranscriptCaptions: (items) => {
+      const res = insertTranscriptCaptionClips(get().dsl, items);
+      if (res.addedCount === 0) return 0;
+      pushSnapshot('转写生成字幕');
+      set((st) => ({ dsl: res.dsl, version: st.version + 1 }));
+      return res.addedCount;
     },
 
     registerProposal: (proposal) =>

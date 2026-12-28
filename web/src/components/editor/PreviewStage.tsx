@@ -5,6 +5,7 @@ import { useEditorStore, selectDisplayedDsl } from '@/stores/editorStore';
 import { getAssetThumb, getAssetName } from '@/data/mockProject';
 import { formatTimecode } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { SyncedAudio, SyncedVideo } from './SyncedClipMedia';
 
 export function PreviewStage() {
   const { t } = useAppTranslation();
@@ -121,13 +122,41 @@ export function PreviewStage() {
           <img
             src={getAssetThumb(assets, activeMainClip?.assetId)}
             alt="preview frame"
-            className="h-full w-full object-cover transition-all duration-150"
+            className="h-full w-full object-cover"
             style={{
               filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})`,
               transform: `translate(${pPosX / 19.2}%, ${pPosY / 10.8}%) scale(${pScale / 100}) rotate(${pRotate}deg)`,
               opacity: pOpacity / 100,
             }}
           />
+          {activeMainClip && (assets.find((a) => String(a.id) === String(activeMainClip.assetId))?.type ?? 'video') === 'video' && (
+            <SyncedVideo
+              asset={assets.find((a) => String(a.id) === String(activeMainClip.assetId))}
+              clip={activeMainClip}
+              playhead={playhead}
+              playing={playing}
+              playbackRate={playbackRate}
+              testId="preview-video"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              style={{
+                filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})`,
+                transform: `translate(${pPosX / 19.2}%, ${pPosY / 10.8}%) scale(${pScale / 100}) rotate(${pRotate}deg)`,
+                opacity: pOpacity / 100,
+              }}
+            />
+          )}
+          {displayedDsl.tracks.filter((tr) => tr.type === 'audio').flatMap((tr) =>
+            tr.clips.filter((c) => playhead >= c.start && playhead < c.start + c.duration).map((c) => (
+              <SyncedAudio
+                key={`audio-${c.id}`}
+                asset={assets.find((a) => String(a.id) === String(c.assetId))}
+                clip={c}
+                playhead={playhead}
+                playing={playing}
+                playbackRate={playbackRate}
+              />
+            ))
+          )}
           {/* Vignette */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
 
@@ -156,7 +185,20 @@ export function PreviewStage() {
                 }}
                 data-testid="pip-overlay"
               >
-                <img src={getAssetThumb(assets, pip.assetId)} alt="PiP" className="aspect-video w-full object-cover" />
+                <div className="relative aspect-video w-full bg-black">
+                  <img src={getAssetThumb(assets, pip.assetId)} alt="PiP" className="h-full w-full object-cover" />
+                  {assets.find((a) => String(a.id) === String(pip.assetId))?.type === 'video' && (
+                    <SyncedVideo
+                      asset={assets.find((a) => String(a.id) === String(pip.assetId))}
+                      clip={pip}
+                      playhead={playhead}
+                      playing={playing}
+                      playbackRate={playbackRate}
+                      muted
+                      className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                    />
+                  )}
+                </div>
               </div>
             );
           })}
