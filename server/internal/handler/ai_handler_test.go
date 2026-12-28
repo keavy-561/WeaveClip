@@ -97,7 +97,7 @@ func TestAssetStreamProxyAndOwnership(t *testing.T) {
 	}})
 	projectService := service.NewProjectService(projRepo)
 	assetService := service.NewAssetService(assetRepo, projectService)
-	uploadService := service.NewUploadService(assetRepo, projectService, nil, "", "")
+	uploadService := service.NewUploadService(assetRepo, projectService, nil, "", "").WithStreamAllowedHosts("127.0.0.1")
 	h := NewAssetHandler(assetService, uploadService)
 
 	r := gin.New()
@@ -122,5 +122,35 @@ func TestAssetStreamProxyAndOwnership(t *testing.T) {
 	r.ServeHTTP(forbidden, httptest.NewRequest(http.MethodGet, "/assets/601/stream?u=2", nil))
 	if forbidden.Code != http.StatusNotFound {
 		t.Fatalf("expected non-owner to get 404, got %d", forbidden.Code)
+	}
+}
+
+func TestOutlineEmptyScenesAndEnglishHeuristic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	// LLM 返回空 scenes 数组时应返回 502，而不是 panic
+	h := NewAIHandler(&stubOutlineLLM{reply: `{"title":"empty","scenes":[]}`})
+	r := gin.New()
+	r.POST("/outline", h.Outline)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/outline", bytes.NewReader([]byte(`{"prompt":"test","language":"en-US"}`))))
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 for empty scenes, got %d body=%s", w.Code, w.Body.String())
+	}
+
+	// 英文请求在未配模型 Key 的启发式分支也应返回英文文案
+	mh := NewAIHandler(ai.NewMockLLM())
+	r2 := gin.New()
+	r2.POST("/outline", mh.Outline)
+	w2 := httptest.NewRecorder()
+	r2.ServeHTTP(w2, httptest.NewRequest(http.MethodPost, "/outline", bytes.NewReader([]byte(`{"prompt":"Tokyo night walk","language":"en-US","ratio":"9:16","durationSec":24}`))))
+	if w2.Code != 200 {
+		t.Fatalf("expected 200, got %d", w2.Code)
+	}
+	var out outlineResp
+	if err := json.Unmarshal(w2.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Source != "heuristic" || len(out.Scenes) != 4 || out.Scenes[0].Title != "Act 1 · Hook" {
+		t.Fatalf("expected English heuristic acts, got %+v", out)
 	}
 }

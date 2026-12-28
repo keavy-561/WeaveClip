@@ -80,7 +80,7 @@ export function LoginPage() {
         </div>
         <div className="space-y-1.5">
           <label className="text-xs text-weave-txt2">{t('login.password')}</label>
-          <Input value={password} onChange={(e) => setPassword(e.target.value)} required type="password" minLength={mode === 'register' ? 6 : undefined} />
+          <Input value={password} onChange={(e) => setPassword(e.target.value)} required type="password" minLength={mode === 'register' ? 8 : 1} />
         </div>
         {mode === 'register' && (
           <div className="space-y-1.5">

@@ -3,9 +3,29 @@ import type { Asset } from '@/types/asset';
 import { assetService } from './assetService';
 import { isRealApiMode } from '@/lib/utils';
 
-const MAX_CACHED_BLOBS = 20;
-const urlCache = new Map<string, string>();
+// 按字节预算淘汰（而非仅按条目数），避免 20 个接近 500MB 的视频占满内存
+const MAX_CACHE_BYTES = 256 * 1024 * 1024;
+interface CachedEntry { url: string; size: number }
+const urlCache = new Map<string, CachedEntry>();
+let cachedBytes = 0;
 const inflight = new Map<string, Promise<string>>();
+
+function evictEntry(key: string) {
+  const entry = urlCache.get(key);
+  if (!entry) return;
+  urlCache.delete(key);
+  cachedBytes = Math.max(0, cachedBytes - entry.size);
+  if (entry.url.startsWith('blob:')) {
+    try { URL.revokeObjectURL(entry.url); } catch { /* ignore */ }
+  }
+}
+
+/** 仅供测试清理缓存状态 */
+export function clearAssetStreamCache(): void {
+  for (const k of Array.from(urlCache.keys())) evictEntry(k);
+  cachedBytes = 0;
+  inflight.clear();
+}
 
 /** 通过后端鉴权代理 /assets/:id/stream 获取素材 Blob URL（规避 Docker 内网 MinIO 地址不可达问题） */
 export function loadAssetStreamBlobUrl(assetId: string): Promise<string> {
@@ -14,7 +34,7 @@ export function loadAssetStreamBlobUrl(assetId: string): Promise<string> {
     // LRU 命中移到末尾
     urlCache.delete(assetId);
     urlCache.set(assetId, cached);
-    return Promise.resolve(cached);
+    return Promise.resolve(cached.url);
   }
   const pending = inflight.get(assetId);
   if (pending) return pending;
@@ -22,15 +42,13 @@ export function loadAssetStreamBlobUrl(assetId: string): Promise<string> {
   const p = assetService.fetchStreamBlob(assetId)
     .then((blob) => {
       const url = URL.createObjectURL(blob);
-      urlCache.set(assetId, url);
-      while (urlCache.size > MAX_CACHED_BLOBS) {
-        const oldestKey = urlCache.keys().next().value;
-        if (!oldestKey) break;
-        const oldUrl = urlCache.get(oldestKey);
-        urlCache.delete(oldestKey);
-        if (oldUrl && oldUrl.startsWith('blob:')) {
-          try { URL.revokeObjectURL(oldUrl); } catch { /* ignore */ }
-        }
+      if (urlCache.has(assetId)) evictEntry(assetId);
+      urlCache.set(assetId, { url, size: blob.size });
+      cachedBytes += blob.size;
+      // 淘汰最久未使用项直到总字节不超预算（至少保留刚加载的当前素材）
+      for (const k of Array.from(urlCache.keys())) {
+        if (cachedBytes <= MAX_CACHE_BYTES || urlCache.size <= 1) break;
+        if (k !== assetId) evictEntry(k);
       }
       return url;
     })
@@ -48,7 +66,7 @@ export function resolveImmediateMediaUrl(asset: Asset | undefined): string | nul
   const pb = asset.playbackUrl || '';
   if (pb.startsWith('blob:') || pb.startsWith('/')) return pb;
   const cached = urlCache.get(asset.id);
-  return cached || null;
+  return cached ? cached.url : null;
 }
 
 /** 获取素材可播放 URL：本地导入直接用 blob URL，后端素材经鉴权代理拉流缓存 */

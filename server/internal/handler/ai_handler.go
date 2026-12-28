@@ -45,12 +45,27 @@ func heuristicOutline(req outlineReq) outlineResp {
 	if total <= 0 {
 		total = 30
 	}
+	english := strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.Language)), "en")
 	weights := []float64{0.22, 0.28, 0.3, 0.2}
 	acts := []struct{ title, focus string }{
 		{"第一幕 · 开场钩子", "黄金前 3 秒建立视觉与情绪锚点"},
 		{"第二幕 · 氛围铺陈", "展开主体场景与细节，交代叙事背景"},
 		{"第三幕 · 情绪高潮", "强化节奏与高光瞬间，释放核心看点"},
 		{"第四幕 · 收束留白", "回落节奏并留下记忆点收尾"},
+	}
+	style := req.Style
+	if english {
+		acts = []struct{ title, focus string }{
+			{"Act 1 · Hook", "Establish a strong visual and emotional hook in the first 3 seconds"},
+			{"Act 2 · Build", "Expand the core scene and details to set the narrative context"},
+			{"Act 3 · Climax", "Raise the pacing and land the highlight moment"},
+			{"Act 4 · Resolve", "Ease the rhythm and close on a memorable image"},
+		}
+		if style == "" {
+			style = "natural and fluid"
+		}
+	} else if style == "" {
+		style = "自然流畅"
 	}
 	scenes := make([]outlineScene, 0, 4)
 	brief := strings.TrimSpace(req.Prompt)
@@ -59,21 +74,31 @@ func heuristicOutline(req outlineReq) outlineResp {
 		runes = append(runes[:36], '…')
 	}
 	brief = string(runes)
-	style := req.Style
-	if style == "" {
-		style = "自然流畅"
-	}
 	for i := 0; i < 4; i++ {
+		var summary string
+		if english {
+			summary = fmt.Sprintf("For “%s”: %s. Style: %s, keeping a coherent narrative arc.", brief, acts[i].focus, style)
+		} else {
+			summary = fmt.Sprintf("围绕「%s」%s。整体贴合%s风格，保持画面叙事连贯。", brief, acts[i].focus, style)
+		}
+		visualLine := fmt.Sprintf("画幅 %s · 本幕时长 %.1f 秒", req.Ratio, round1(total*weights[i]))
+		if english {
+			visualLine = fmt.Sprintf("Aspect %s · %.1f sec for this act", req.Ratio, round1(total*weights[i]))
+		}
 		scenes = append(scenes, outlineScene{
 			Title:       acts[i].title,
-			Summary:     fmt.Sprintf("围绕「%s」%s。整体贴合%s风格，保持画面叙事连贯。", brief, acts[i].focus, style),
-			Visual:      fmt.Sprintf("画幅 %s · 本幕时长 %.1f 秒", req.Ratio, round1(total*weights[i])),
+			Summary:     summary,
+			Visual:      visualLine,
 			DurationSec: round1(total * weights[i]),
 		})
 	}
 	title := brief
 	if title == "" {
-		title = "AI 创作短片"
+		if english {
+			title = "AI Short Film"
+		} else {
+			title = "AI 创作短片"
+		}
 	}
 	return outlineResp{Title: title, Scenes: scenes, Source: "heuristic"}
 }
@@ -115,6 +140,10 @@ func (h *AIHandler) Outline(c *gin.Context) {
 	var out outlineResp
 	if err := ai.CompleteJSON(c.Request.Context(), h.llm, system, user, &out); err != nil {
 		c.JSON(502, gin.H{"error": "LLM returned invalid outline JSON"})
+		return
+	}
+	if len(out.Scenes) == 0 {
+		c.JSON(502, gin.H{"error": "LLM returned empty outline scenes"})
 		return
 	}
 	for len(out.Scenes) < 4 {

@@ -280,3 +280,75 @@ describe('Asset insight panel end-to-end (mocked services)', () => {
     expect(mainClips[mainClips.length - 1].sourceStart).toBe(5); // 6 - 1
   }, 12000);
 });
+
+describe('Codex round-1 review regressions', () => {
+  it('clamps inserted highlight clips to the source asset duration', () => {
+    useEditorStore.getState().resetDemo();
+    useEditorStore.setState({
+      dsl: createEmptyEditorDSL('16:9'),
+      assets: [makeAsset('9901', { duration: 4 })] as never,
+    });
+    // 高光在 3.8s 处，源素材总长只有 4s：3 秒片段必须截断为 1s 且从 3s 开始
+    expect(useEditorStore.getState().insertHighlightClip('9901', 2.8, 3)).toBe(true);
+    const clips = useEditorStore.getState().dsl.tracks.flatMap((t) => t.clips).filter((c) => c.assetId === '9901');
+    expect(clips).toHaveLength(1);
+    expect(clips[0].sourceStart + clips[0].duration).toBeLessThanOrEqual(4.001);
+    expect(clips[0].sourceStart).toBeCloseTo(1, 3);
+    expect(clips[0].duration).toBeCloseTo(3, 3);
+  });
+
+  it('evicts least-recently-used blobs by byte budget instead of holding unbounded memory', async () => {
+    const { loadAssetStreamBlobUrl, clearAssetStreamCache } = await import('@/services/assetStreamCache');
+    clearAssetStreamCache();
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((b: Blob | MediaSource) => `blob:mock-${(b as unknown as { tag: string }).tag}`);
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const big = (tag: string) => ({ size: 90 * 1024 * 1024, tag } as unknown as Blob);
+    const fetchSpy = vi.spyOn(assetService, 'fetchStreamBlob')
+      .mockImplementationOnce(() => Promise.resolve(big('a')))
+      .mockImplementationOnce(() => Promise.resolve(big('b')))
+      .mockImplementationOnce(() => Promise.resolve(big('c')));
+    try {
+      const ua = await loadAssetStreamBlobUrl('a');
+      await loadAssetStreamBlobUrl('b');
+      await loadAssetStreamBlobUrl('c'); // 3 × 90MB > 256MB 预算，应淘汰最早的 a（b 仍保留）
+      expect(revokeSpy).toHaveBeenCalledWith(ua);
+      const ubAgain = await loadAssetStreamBlobUrl('b');
+      expect(ubAgain).toBe('blob:mock-b');
+      expect(fetchSpy).toHaveBeenCalledTimes(3); // a 被淘汰需重拉，b 命中缓存
+    } finally {
+      clearAssetStreamCache();
+      createSpy.mockRestore();
+      revokeSpy.mockRestore();
+    }
+  });
+
+  it('auto-loads generated timeline even when initial project hydration bumps version after mount', async () => {
+    vi.stubEnv('VITE_API_MODE', 'real');
+    sessionStorage.setItem('weaveclip-gen-78', JSON.stringify({ generationId: '321' }));
+    const dsl = { version: '1.0', fps: 30, duration: 4, canvas: { width: 1920, height: 1080 }, tracks: [] };
+    vi.spyOn(projectService, 'get').mockResolvedValue({
+      id: '78', name: '生成项目', status: 'draft', duration: 4, aspectRatio: '16:9', style: 'cinematic', createdAt: '', updatedAt: '',
+    });
+    vi.spyOn(timelineService, 'get').mockImplementation(() => new Promise((resolve) => {
+      // 延迟 400ms 返回：确保初始 hydrateProject 在挂载 effect 记录基线之后才 bump version
+      setTimeout(() => resolve({ id: 1, projectId: 78, version: 1, timelineJson: dsl, createdAt: '', updatedAt: '' } as never), 400);
+    }));
+    vi.spyOn(timelineService, 'save').mockResolvedValue({ id: 2, projectId: 78, version: 2, timelineJson: dsl, createdAt: '', updatedAt: '' } as never);
+    vi.spyOn(assetService, 'list').mockResolvedValue([]);
+    vi.spyOn(generateService, 'status').mockResolvedValue({
+      generationId: 321, status: 'completed', timelineVersion: 2,
+    } as never);
+
+    renderOriginal(
+      <MemoryRouter initialEntries={['/editor/78']}>
+        <I18nProvider>
+          <Routes><Route path="/editor/:projectId" element={<EditorPage />} /></Routes>
+        </I18nProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(sessionStorage.getItem('weaveclip-gen-78')).toBeNull(), { timeout: 7000 });
+    await waitFor(() => expect(screen.getByTestId('gen-status-banner').textContent?.length || 0).toBeGreaterThan(0), { timeout: 2000 });
+    // 关键断言：走的是自动加载分支，而不是提示用户手动点击“加载 AI 成片”的 manual 分支
+    expect(screen.queryByTestId('gen-load-btn')).toBeNull();
+  }, 12000);
+});

@@ -118,6 +118,10 @@ func (s *GenerateService) ensureAssetTranscript(ctx context.Context, asset *mode
 	if ai.ExtractTranscriptText(*asset) != "" {
 		return
 	}
+	if !media.WhisperAvailable(s.whisperAPIKey) {
+		// 本地 whisper 与 API Key 均不可用时直接跳过，避免白白下载大体积素材
+		return
+	}
 	actx, cancel := context.WithTimeout(ctx, 150*time.Second)
 	defer cancel()
 	local, cleanup, err := media.FetchObject(actx, s.store, asset.StoragePath, 500<<20)

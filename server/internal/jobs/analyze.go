@@ -137,9 +137,18 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 		d.saveAnalysis(asset, analysis)
 		return out
 	}
-	if !d.ToolsOK {
+	// 纯音频转写无需 ffmpeg 场景检测/抽帧：仅在非音频素材或无 ASR 可用性时跳过
+	if !d.ToolsOK && asset.Type != "audio" {
 		analysis["status"] = "skipped"
 		analysis["reason"] = "ffmpeg/ffprobe not available"
+		out["status"] = "skipped"
+		d.saveAnalysis(asset, analysis)
+		return out
+	}
+	if asset.Type == "audio" && !media.WhisperAvailable(d.WhisperAPIKey) {
+		analysis["status"] = "skipped"
+		analysis["transcriptStatus"] = "whisper not available"
+		analysis["reason"] = "whisper not available"
 		out["status"] = "skipped"
 		d.saveAnalysis(asset, analysis)
 		return out
@@ -180,6 +189,8 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 	// 3) Vision 分析（多模态 LLM 可用时）：抽帧 → 结构化内容理解
 	if asset.Type != "video" {
 		analysis["visionStatus"] = "skipped for audio"
+	} else if !d.ToolsOK {
+		analysis["visionStatus"] = "skipped (ffmpeg unavailable)"
 	} else if d.Vision == nil {
 		analysis["visionStatus"] = "not configured"
 	} else if visionErr := d.runVision(ctx, local, asset, analysis); visionErr != nil {

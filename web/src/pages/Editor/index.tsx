@@ -32,6 +32,7 @@ export function EditorPage() {
   const genReloadRef = useRef<(() => Promise<void>) | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   const savedVersionRef = useRef<number>(useEditorStore.getState().version);
+  const baselineVersionRef = useRef<number | null>(null);
   const dslVersion = useEditorStore((s) => s.version);
 
   const projectTitle = useEditorStore((s) => s.projectTitle);
@@ -59,13 +60,16 @@ export function EditorPage() {
       }
     } catch { /* ignore */ }
 
+    baselineVersionRef.current = null;
     loadEditorProject(projectId)
       .then(() => {
         if (cancelled) return;
         savedVersionRef.current = useEditorStore.getState().version;
+        baselineVersionRef.current = useEditorStore.getState().version;
         setSaveState('saved');
       })
       .catch((err: unknown) => {
+        baselineVersionRef.current = useEditorStore.getState().version;
         if (!cancelled) setLoadError(err instanceof Error ? err.message : t('editor.loadFailed'));
       })
       .finally(() => {
@@ -87,7 +91,6 @@ export function EditorPage() {
 
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | undefined;
-    const startVersion = useEditorStore.getState().version;
     setGenBanner({ kind: 'processing', message: t('editor.genRunning') });
 
     const loadGenerated = async () => {
@@ -107,7 +110,8 @@ export function EditorPage() {
         if (cancelled) return;
         if (st.status === 'completed') {
           stop();
-          const editedInBetween = useEditorStore.getState().version !== startVersion;
+          const baseVersion = baselineVersionRef.current;
+          const editedInBetween = baseVersion !== null && useEditorStore.getState().version !== baseVersion;
           if (editedInBetween) {
             try { sessionStorage.removeItem(`weaveclip-gen-${projectId}`); } catch { /* ignore */ }
             setGenBanner({ kind: 'manual', message: t('editor.genDoneManual') });

@@ -137,3 +137,11 @@ func TranscribeAuto(ctx context.Context, localFile, apiKey, baseURL string) (map
 	}
 	return nil, ErrWhisperUnavailable
 }
+
+// WhisperAvailable 返回本地 whisper CLI 或 API Key 是否至少具备一种可用转写通道。
+func WhisperAvailable(apiKey string) bool {
+	if _, err := exec.LookPath("whisper"); err == nil {
+		return true
+	}
+	return strings.TrimSpace(apiKey) != ""
+}
