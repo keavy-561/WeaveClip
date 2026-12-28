@@ -53,7 +53,7 @@
 
 | Module | Status | Notes |
 | --- | --- | --- |
-| **AI co-pilot (assistant-ui)** | ✅ Fully implemented (frontend) | Built on `@assistant-ui/react` primitives with a custom `ChatModelAdapter`; streaming text plus `data` message parts render proposal cards |
+| **AI co-pilot (assistant-ui)** | ✅ Mock + Real | Built on `@assistant-ui/react` primitives and a custom `ChatModelAdapter`; in real mode requests non-persisting suggestions via `/chat` with `dryRun: true` and applies them only on confirmation |
 | **Proposal preview / apply / undo** | ✅ Complete loop | Preview highlights affected clips without touching the formal DSL; applying emits native `EditingOperation`s and supports one-click revert or `Ctrl/⌘Z` |
 | **Five-zone pro editor** | ✅ Usable | Top bar (undo/redo, snapping, Brand Kit, export) · 9 left tool panels · 16:9 / 9:16 / 1:1 preview stage (rAF playback clock, subtitle/PiP overlays) · 5-tab inspector |
 | **Multi-track timeline** | ✅ Full interaction | T1 captions / V2 picture-in-picture / V1 main video / A1 music; pointer drag, edge trimming, magnetic snapping, playhead click/drag, auto-compacting delete |
@@ -130,6 +130,12 @@ pnpm dev
 ```
 
 Or start the whole stack at once with `docker compose up -d --build` and visit `http://localhost` through the Nginx entry.
+
+End-to-end flows enabled in real mode:
+- **Login**: `/login` calls `POST /api/auth/login` for a real JWT and surfaces backend errors (never writes a fake token).
+- **Create & import**: `/create` calls `POST /api/projects`, uploads chosen media via presigned URLs + `confirm` (and triggers `/generate` when assets exist). Imports inside the editor's left library upload straight to the current project.
+- **Edit & save**: `/editor/:projectId` loads the project's metadata and latest timeline from the backend (or an empty skeleton for new projects — never demo clips). Local edits and applied proposals auto-save with a 1.5s debounce as new timeline versions, or save immediately via the top-bar status / `Ctrl/⌘+S`.
+- **Confirm-first AI proposals**: real-mode chat sends `dryRun: true` so the server validates and returns operations without persisting them; they are written to the timeline and saved only after the user applies the proposal.
 
 ### ⌨️ Editor Shortcuts
 

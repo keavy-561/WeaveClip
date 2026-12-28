@@ -115,3 +115,34 @@ func TestChatService_NoTimelineAutoInitializes(t *testing.T) {
 	assert.Nil(t, result.Timeline)
 	assert.Contains(t, result.Reply, "时间轴还是空的")
 }
+
+func TestChatService_DryRunDoesNotPersist(t *testing.T) {
+	_, chatSvc, timelineSvc, assetRepo := newAITestStack(t, ai.NewMockLLM())
+	require.NoError(t, assetRepo.Create(&model.Asset{ID: 1, ProjectID: 1, Type: "video", FileName: "a.mp4", Duration: 6, Status: "ready"}))
+
+	// 1) 全新无时间线项目：dryRun 不得触发自动初始化落库
+	_, err := chatSvc.ChatWithOptions(1, 1, "随便改改", "", true)
+	require.NoError(t, err)
+	_, err = timelineSvc.GetLatest(1, 1)
+	require.ErrorIs(t, err, service.ErrTimelineNotFound, "dryRun must not persist an initialized timeline")
+
+	// 2) 已有时间线项目：dryRun 返回操作，但版本号与内容不变
+	_, err = timelineSvc.SaveInternal(1, []byte(`{"version":"1.0","fps":30,"duration":6,"canvas":{"width":1080,"height":1920},"tracks":[{"id":"v1","type":"video","clips":[{"id":"c1","assetId":"1","type":"video","start":0,"end":6}]}]}`), "seed")
+	require.NoError(t, err)
+
+	res, err := chatSvc.ChatWithOptions(1, 1, "把那个片段删掉", "c1", true)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Operations)
+	assert.Equal(t, "delete", res.Operations[0].Type)
+
+	tl, err := timelineSvc.GetLatest(1, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, tl.Version, "dryRun must not create a new timeline version")
+	assert.Contains(t, string(tl.TimelineJSON), `"id":"c1"`, "dryRun must not delete clips in stored timeline")
+
+	// 3) 非 dryRun 仍然正式应用落库
+	res2, err := chatSvc.Chat(1, 1, "把那个片段删掉", "c1")
+	require.NoError(t, err)
+	require.NotNil(t, res2.Timeline)
+	assert.Equal(t, 2, res2.Timeline.Version)
+}

@@ -203,9 +203,11 @@ export function createWeaveChatAdapter(getContext: () => { projectId?: string; l
       }
 
       try {
+        // dryRun: true —— 后端只返回修改建议不提前落库，由用户点击“应用到时间轴”后才写正式时间线
         const raw = (await chatService.send(projectId, {
           message: prompt,
           selectedClipId: store.selectedClipId,
+          dryRun: true,
         })) as unknown as Record<string, unknown>;
         const envelope = (raw?.data as Record<string, unknown> | undefined) || raw;
         const reply = String(envelope?.message || (isZh ? '已完成时间线分析。' : 'Timeline analyzed.'));

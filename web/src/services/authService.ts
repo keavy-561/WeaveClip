@@ -1,4 +1,5 @@
 import api from './api';
+import { isRealApiMode } from '@/lib/utils';
 
 export interface User {
   id: string;
@@ -13,7 +14,8 @@ export interface AuthResponse {
   user: User;
 }
 
-const isMockMode = import.meta.env.VITE_API_MODE === 'mock';
+const isMockMode = () => !isRealApiMode();
+const normalizeUser = (u: User): User => ({ ...u, id: String(u.id) });
 
 export const mockAccount = {
   email: 'demo@weaveclip.dev',
@@ -31,16 +33,16 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const authService = {
   async register(email: string, password: string, name?: string): Promise<User> {
-    if (isMockMode) {
+    if (isMockMode()) {
       await delay(300);
       return { ...mockAccount.user, email, name: name || mockAccount.user.name };
     }
     const { data } = await api.post<{ user: User }>('/auth/register', { email, password, name });
-    return data.user;
+    return normalizeUser(data.user);
   },
 
   async login(email: string, password: string): Promise<AuthResponse> {
-    if (isMockMode) {
+    if (isMockMode()) {
       await delay(300);
       if (email === mockAccount.email && password === mockAccount.password) {
         return { token: 'mock-token-demo', user: mockAccount.user };
@@ -48,20 +50,20 @@ export const authService = {
       throw new Error('Invalid email or password');
     }
     const { data } = await api.post<AuthResponse>('/auth/login', { email, password });
-    return data;
+    return { token: data.token, user: normalizeUser(data.user) };
   },
 
   /** GET /auth/me —— 校验 token 有效性并返回当前用户（工单 WO2-07） */
   async me(): Promise<User> {
-    if (isMockMode) {
+    if (isMockMode()) {
       await delay(150);
       return mockAccount.user;
     }
     // 兼容两种返回结构：直接返回用户对象，或包裹在 { user } 中（与 login 响应一致）
     const { data } = await api.get<{ user?: User } | User>('/auth/me');
     if ('user' in data && data.user) {
-      return data.user;
+      return normalizeUser(data.user);
     }
-    return data as User;
+    return normalizeUser(data as User);
   },
 };

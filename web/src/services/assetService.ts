@@ -35,7 +35,8 @@ export const assetService = {
       `/projects/${projectId}/assets/presign`,
       payload
     );
-    return data;
+    // 后端返回 uint 型 asset.ID，统一转字符串方便前端处理
+    return { uploadUrl: data.uploadUrl, assetId: String(data.assetId) };
   },
 
   /** PUT 直传文件到预签名 URL（onProgress 上报 0-100） */
@@ -60,7 +61,8 @@ export const assetService = {
   /** POST /api/projects/:id/assets/confirm —— 确认上传完成并触发处理管线 */
   confirm: async (projectId: string, assetId: string): Promise<Asset> => {
     const { data } = await api.post<{ asset: Asset }>(`/projects/${projectId}/assets/confirm`, {
-      assetId,
+      // Go ConfirmAssetReq.AssetID 为 uint，直接传字符串会被 encoding/json 拒绝
+      assetId: Number.isNaN(Number(assetId)) ? (assetId as unknown as number) : Number(assetId),
     });
     return normalizeAsset(data.asset);
   },
