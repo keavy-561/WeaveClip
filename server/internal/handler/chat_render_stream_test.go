@@ -1,8 +1,8 @@
 package handler
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -80,4 +80,34 @@ func TestRenderDownloadProxiesCompletedMP4(t *testing.T) {
 	assert.Equal(t, "video/mp4", w.Header().Get("Content-Type"))
 	assert.True(t, strings.Contains(w.Header().Get("Content-Disposition"), "weaveclip-"+idStr+".mp4"))
 	assert.Equal(t, content, w.Body.Bytes())
+}
+
+func TestChatHandlerSSEStreamNonDryRunIncludesCommittedTimeline(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	projSvc := service.NewProjectService(repository.NewMockProjectRepo())
+	timelineSvc := service.NewTimelineService(repository.NewMockTimelineRepo(), projSvc)
+	raw := []byte(`{"version":"1.0","fps":30,"duration":10,"tracks":[{"id":"v1-main","type":"video","clips":[{"id":"c1","assetId":"1","type":"video","start":0,"end":5,"trimIn":0,"trimOut":5}]}]}`)
+	_, err := timelineSvc.SaveInternal(1, raw, "seed")
+	require.NoError(t, err)
+	assetRepo := repository.NewMockAssetRepo(nil)
+	require.NoError(t, assetRepo.Create(&model.Asset{ID: 1, ProjectID: 1, Type: "video", FileName: "a.mp4", Duration: 10, Status: "ready"}))
+	chatSvc := service.NewChatService(projSvc, assetRepo, timelineSvc, repository.NewMockEditRepo(), ai.NewMockLLM())
+	h := NewChatHandler(chatSvc)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	body, _ := json.Marshal(ChatRequest{Message: "加一个字幕 夏日海边", DryRun: false, Stream: true})
+	c.Request = httptest.NewRequest("POST", "/api/projects/1/chat", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Params = gin.Params{{Key: "id", Value: "1"}}
+	c.Set("user_id", uint(1))
+	h.Chat(c)
+
+	require.Equal(t, 200, w.Code)
+	text := w.Body.String()
+	assert.Contains(t, text, "event: result")
+	assert.Contains(t, text, `"timelineJson"`)
+	latest, err := timelineSvc.GetLatest(1, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 2, latest.Version)
 }

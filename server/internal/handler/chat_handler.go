@@ -135,6 +135,13 @@ func (h *ChatHandler) chatStream(c *gin.Context, projectID uint, req ChatRequest
 		}
 	}
 
-	send("result", gin.H{"type": "result", "message": result.Reply, "operations": result.Operations})
+	resultEvent := gin.H{"type": "result", "message": result.Reply, "operations": result.Operations}
+	if result.Timeline != nil && !req.DryRun {
+		resultEvent["timeline"] = gin.H{
+			"version":      result.Timeline.Version,
+			"timelineJson": result.Timeline.TimelineJSON,
+		}
+	}
+	send("result", resultEvent)
 	send("done", gin.H{"type": "done"})
 }

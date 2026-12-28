@@ -237,7 +237,8 @@ export function createWeaveChatAdapter(getContext: () => { projectId?: string; l
         }
         yield {
           content: [
-            { type: 'text' as const, text: replyAcc && replyAcc !== reply ? `${replyAcc}\n${reply}` : reply },
+            // 以最终完整回复为准：SSE 断流回退 JSON 时直接替换已收到的半截文本，避免重复拼接
+            { type: 'text' as const, text: reply },
             ...(proposal ? [{ type: 'data' as const, name: TIMELINE_PROPOSAL_PART, data: proposal }] : []),
           ],
         };

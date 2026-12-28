@@ -81,7 +81,8 @@ export function HomePage() {
           duration: formatDuration(p.duration),
           ratio,
           thumb: p.thumbnailUrl || ['/samples/tokyo-street.jpg', '/samples/cafe.jpg', '/samples/night-alley.jpg'][idx % 3],
-          aiAssisted: p.status === 'ready' || Boolean(p.style),
+          // 后端默认 style 为 cinematic，非 AI 生成标识；尚无来源字段前不伪造 AI 徽标
+          aiAssisted: false,
           updatedTs: ts,
         };
       }),

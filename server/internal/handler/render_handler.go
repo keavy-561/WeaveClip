@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -120,18 +121,26 @@ func (h *RenderHandler) Download(c *gin.Context) {
 		return
 	}
 	key := fmt.Sprintf("renders/%d.mp4", id)
+	_, size, existErr := h.store.Exists(c.Request.Context(), key)
+	if existErr != nil {
+		InternalError(c, "failed to check render file in storage")
+		return
+	}
+	if size <= 0 {
+		NotFound(c, "render file not found in storage")
+		return
+	}
 	obj, err := h.store.Get(c.Request.Context(), key)
 	if err != nil {
 		NotFound(c, "render file not found in storage")
 		return
 	}
 	defer obj.Close()
-	_, size, _ := h.store.Exists(c.Request.Context(), key)
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"weaveclip-%d.mp4\"", id))
-	if size > 0 {
-		c.Header("Content-Length", fmt.Sprintf("%d", size))
-	}
+	c.Header("Content-Length", fmt.Sprintf("%d", size))
 	c.Header("Content-Type", "video/mp4")
 	c.Status(http.StatusOK)
-	_, _ = io.Copy(c.Writer, obj)
+	if _, copyErr := io.Copy(c.Writer, obj); copyErr != nil {
+		log.Printf("render download stream interrupted (render_id=%d): %v", id, copyErr)
+	}
 }

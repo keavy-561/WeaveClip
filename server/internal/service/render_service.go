@@ -28,7 +28,7 @@ func NewRenderService(renders repository.RenderRepository, projects ProjectFinde
 }
 
 // StartRender 取项目最新时间线创建渲染任务并入队。
-func (s *RenderService) StartRender(projectID, userID uint, format, resolution string, fps int) (*model.Render, error) {
+func (s *RenderService) StartRender(projectID, userID uint, _ string, resolution string, fps int) (*model.Render, error) {
 	proj, err := s.projects.GetProject(projectID, userID)
 	if err != nil {
 		return nil, ErrProjectNotFound
@@ -40,8 +40,8 @@ func (s *RenderService) StartRender(projectID, userID uint, format, resolution s
 		}
 		return nil, err
 	}
-	// 编译器统一产出 H.264 MP4，避免前端选择 mov/webm 时标签与实际编码不一致
-	format = "mp4"
+	// 编译器统一产出 H.264 MP4，避免前端选择 mov/webm 时标签与实际编码不一致（入参 format 忽略）
+	format := "mp4"
 	resolution = resolveRenderResolution(resolution, latest.TimelineJSON, proj.AspectRatio)
 	if fps <= 0 {
 		fps = 30
