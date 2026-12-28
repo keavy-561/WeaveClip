@@ -52,6 +52,18 @@ func (s *ChatService) Chat(projectID, userID uint, message, selectedClipID strin
 // dryRun=true 时只生成并校验修改操作，不写入时间线版本、不写编辑历史，
 // 供前端“AI 剪辑修改单”先预览、用户确认后再走 PUT /timeline 显式落库。
 func (s *ChatService) ChatWithOptions(projectID, userID uint, message, selectedClipID string, dryRun bool) (*ChatResult, error) {
+	return s.ChatStreamWithOptions(context.Background(), projectID, userID, message, selectedClipID, dryRun, nil)
+}
+
+// ChatStreamWithOptions 与 ChatWithOptions 语义一致（含 dryRun 不落库），但当底层 LLM 支持流式推理时
+// 通过 onDelta 逐 token 回调自然语言回复（实时解析模型 JSON 中的 message 字段，避免把原始 JSON 推给用户）。
+// ctx 传入请求上下文，客户端断连时自动取消上游模型请求。
+func (s *ChatService) ChatStreamWithOptions(ctx context.Context, projectID, userID uint, message, selectedClipID string, dryRun bool, onDelta func(string) error) (*ChatResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
 	project, err := s.projects.GetProject(projectID, userID)
 	if err != nil {
 		return nil, ErrProjectNotFound
@@ -89,8 +101,13 @@ func (s *ChatService) ChatWithOptions(projectID, userID uint, message, selectedC
 	var output *ai.ChatAgentOutput
 	if s.mockHeuristic {
 		output = heuristicChat(message, selectedClipID, &dsl, assets)
+		if onDelta != nil && output.Message != "" {
+			if dErr := onDelta(output.Message); dErr != nil {
+				return nil, dErr
+			}
+		}
 	} else {
-		output, err = s.llmChat(&dsl, assets, message, selectedClipID)
+		output, err = s.llmChat(ctx, &dsl, assets, message, selectedClipID, onDelta)
 		if err != nil {
 			return nil, err
 		}
@@ -165,9 +182,7 @@ func buildEmptyTimelineJSON(duration int) (datatypes.JSON, error) {
 	return datatypes.JSON(b), err
 }
 
-func (s *ChatService) llmChat(dsl *ai.DSLTimeline, assets []model.Asset, message, selectedClipID string) (*ai.ChatAgentOutput, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
+func (s *ChatService) llmChat(ctx context.Context, dsl *ai.DSLTimeline, assets []model.Asset, message, selectedClipID string, onDelta func(string) error) (*ai.ChatAgentOutput, error) {
 	input, err := json.Marshal(map[string]any{
 		"timeline":       dsl,
 		"assets":         ai.SummarizeAssets(assets),
@@ -177,11 +192,40 @@ func (s *ChatService) llmChat(dsl *ai.DSLTimeline, assets []model.Asset, message
 	if err != nil {
 		return nil, err
 	}
+	if onDelta != nil {
+		if streamer, ok := s.llm.(ai.StreamingLLMClient); ok {
+			extractor := ai.NewMessageStreamExtractor()
+			fullText, err := streamer.CompleteStream(ctx, ai.ChatSystem, []ai.Message{{Role: "user", Content: string(input)}}, func(token string) error {
+				delta := extractor.Push(token)
+				if delta == "" {
+					return nil
+				}
+				return onDelta(delta)
+			})
+			if err != nil {
+				return nil, fmt.Errorf("chat llm stream: %w", err)
+			}
+			out, parseErr := ai.ParseChatAgentOutput(fullText)
+			if parseErr != nil {
+				return nil, fmt.Errorf("chat llm parse: %w", parseErr)
+			}
+			return out, nil
+		}
+	}
 	text, err := s.llm.Complete(ctx, ai.ChatSystem, []ai.Message{{Role: "user", Content: string(input)}})
 	if err != nil {
 		return nil, fmt.Errorf("chat llm: %w", err)
 	}
-	return ai.ParseChatAgentOutput(text)
+	out, err := ai.ParseChatAgentOutput(text)
+	if err != nil {
+		return nil, err
+	}
+	if onDelta != nil && out.Message != "" {
+		if dErr := onDelta(out.Message); dErr != nil {
+			return nil, dErr
+		}
+	}
+	return out, nil
 }
 
 // heuristicChat mock 模式：按关键词生成确定性操作，便于前端联调。

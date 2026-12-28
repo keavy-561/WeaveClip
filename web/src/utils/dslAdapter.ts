@@ -1,6 +1,17 @@
-import type { VideoDSL, Track, Clip } from '@/types/timeline';
+import type { VideoDSL, Track, Clip, CaptionStyle } from '@/types/timeline';
 
 /** 后端 Video DSL（§10：clip 用 start/end）与前端时间轴（clip 用 duration）互转 */
+
+const CAPTION_POSITIONS = new Set(['top', 'center', 'bottom']);
+const CAPTION_ANIMS = new Set(['none', 'fadeIn', 'typewriter', 'pop']);
+
+const normalizeCaptionStyle = (raw: Record<string, unknown>): CaptionStyle => ({
+  font: typeof raw.font === 'string' && raw.font ? raw.font : 'Noto Sans CJK SC',
+  size: typeof raw.size === 'number' && raw.size > 0 ? raw.size : typeof raw.fontSize === 'number' ? Number(raw.fontSize) : 24,
+  color: typeof raw.color === 'string' && raw.color ? raw.color : '#FFFFFF',
+  position: CAPTION_POSITIONS.has(String(raw.position)) ? (raw.position as CaptionStyle['position']) : 'bottom',
+  animation: CAPTION_ANIMS.has(String(raw.animation)) ? (raw.animation as CaptionStyle['animation']) : 'none',
+});
 
 type BackendDSL = {
   version?: string;
@@ -44,6 +55,10 @@ export const backendToFront = (dsl: BackendDSL): VideoDSL => ({
         transition: c.transition != null ? String(c.transition) : undefined,
         brightness: c.brightness != null ? Number(c.brightness) : undefined,
         contrast: c.contrast != null ? Number(c.contrast) : undefined,
+        params: c.params && typeof c.params === 'object' && !Array.isArray(c.params)
+          ? ({ ...(c.params as Record<string, unknown>) }) : undefined,
+        style: c.style && typeof c.style === 'object' && !Array.isArray(c.style)
+          ? normalizeCaptionStyle(c.style as Record<string, unknown>) : undefined,
       };
     }),
   })),
@@ -145,9 +160,10 @@ export const frontToBackend = (dsl: VideoDSL): Record<string, unknown> => {
           .map((c) => {
             const start = Number(Math.max(0, c.start).toFixed(3));
             const dur = Number(Math.max(0.1, c.duration).toFixed(3));
+            const speed = c.speed != null && Number(c.speed) > 0 ? Number(c.speed) : 1;
             const trimIn = Number((c.sourceStart ?? 0).toFixed(3));
-            // 与后端语义一致：End - Start = TrimOut - TrimIn
-            const trimOut = Number((trimIn + (c.sourceDuration != null && c.sourceDuration > 0 ? c.sourceDuration : dur)).toFixed(3));
+            // 与编译器一致：源素材消耗时长 = 时间线播放时长 dur × speed，播放时长保持 dur
+            const trimOut = Number((trimIn + dur * speed).toFixed(3));
             const clip: Record<string, unknown> = {
               id: c.id,
               type: bType,
@@ -155,7 +171,7 @@ export const frontToBackend = (dsl: VideoDSL): Record<string, unknown> => {
               end: Number((start + dur).toFixed(3)),
               trimIn,
               trimOut,
-              speed: c.speed ?? 1,
+              speed,
               volume: c.volume ?? 1,
             };
             if (c.assetId !== undefined && c.assetId !== '') clip.assetId = c.assetId;
@@ -163,6 +179,8 @@ export const frontToBackend = (dsl: VideoDSL): Record<string, unknown> => {
             if (c.brightness !== undefined) clip.brightness = c.brightness;
             if (c.contrast !== undefined) clip.contrast = c.contrast;
             if (c.transition !== undefined) clip.transition = c.transition;
+            if (c.params && Object.keys(c.params).length > 0) clip.params = c.params;
+            if (c.style) clip.style = c.style;
             return clip;
           }),
       };

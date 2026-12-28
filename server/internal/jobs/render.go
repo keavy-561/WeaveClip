@@ -43,13 +43,15 @@ func parsedDuration(d ai.DSLTimeline) float64 {
 
 // renderPayload 渲染任务参数。
 type renderPayload struct {
-	RenderID        uint             `json:"renderId"`
-	ProjectID       uint             `json:"projectId"`
-	TimelineVersion int              `json:"timelineVersion"`
-	Resolution      string           `json:"resolution"`
-	FPS             int              `json:"fps"`
-	TimelineJSON    json.RawMessage  `json:"timelineJson"` // 入队时快照（原始 DSL JSON），worker 不回查 DB 也能跑
-	AssetKeys       map[string]string `json:"assetKeys"`   // assetId → 存储对象 key
+	RenderID        uint              `json:"renderId"`
+	ProjectID       uint              `json:"projectId"`
+	TimelineVersion int               `json:"timelineVersion"`
+	Resolution      string            `json:"resolution"`
+	FPS             int               `json:"fps"`
+	Format          string            `json:"format"`
+	Quality         string            `json:"quality"`
+	TimelineJSON    json.RawMessage   `json:"timelineJson"` // 入队时快照（原始 DSL JSON），worker 不回查 DB 也能跑
+	AssetKeys       map[string]string `json:"assetKeys"`    // assetId → 存储对象 key
 }
 
 // RenderNotifier 渲染进度通知（server 内联=Hub 直推；跨进程=Redis pub/sub）。
@@ -168,6 +170,7 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	}
 	defer os.RemoveAll(workDir)
 	assetFiles := map[string]string{}
+	assetAudio := map[string]bool{}
 	for key, objectKey := range p.AssetKeys {
 		local, cleanup, fetchErr := media.FetchObject(ctx, d.Store, objectKey, 2<<30)
 		if fetchErr != nil {
@@ -175,6 +178,12 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 		}
 		defer cleanup()
 		assetFiles[key] = local
+		// 真实探测音轨，避免对无音轨素材在 filter_complex 中引用不存在的 [i:a]
+		if pr, perr := media.Probe(ctx, d.Tools, local); perr == nil {
+			assetAudio[key] = pr.HasAudio && !pr.IsImage
+		} else {
+			assetAudio[key] = false
+		}
 	}
 
 	// 3. 编译
@@ -195,10 +204,14 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	if err := parsed.Validate(); err != nil {
 		return fail("timeline validation: %v", err)
 	}
-	output := filepath.Join(workDir, fmt.Sprintf("render-%d.mp4", p.RenderID))
+	formatName, ext, contentType, fmtErr := render.FormatInfo(p.Format)
+	if fmtErr != nil {
+		return fail("invalid render format: %v", fmtErr)
+	}
+	output := filepath.Join(workDir, fmt.Sprintf("render-%d%s", p.RenderID, ext))
 	plan, err := render.Compile(parsed, assetFiles, render.Options{
 		Width: width, Height: height, FPS: p.FPS, WorkDir: workDir,
-		Output: output,
+		Output: output, Format: formatName, Quality: p.Quality, AssetAudio: assetAudio,
 	})
 	if err != nil {
 		return fail("compile: %v", err)
@@ -263,8 +276,8 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 		outFile.Close()
 		return fail("stat output: %v", err)
 	}
-	uploadKey := fmt.Sprintf("renders/%d.mp4", p.RenderID)
-	if err := d.Store.Put(ctx, uploadKey, outFile, info.Size(), "video/mp4"); err != nil {
+	uploadKey := fmt.Sprintf("renders/%d%s", p.RenderID, plan.Extension)
+	if err := d.Store.Put(ctx, uploadKey, outFile, info.Size(), contentType); err != nil {
 		outFile.Close()
 		return fail("upload render: %v", err)
 	}
@@ -285,6 +298,7 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	}
 	notifyFinal(map[string]any{
 		"type": "completed", "renderId": p.RenderID, "progress": 100, "downloadUrl": downloadURL,
+		"downloadPath": fmt.Sprintf("/api/renders/%d/download", p.RenderID), "format": formatName,
 	})
 	return nil
 }

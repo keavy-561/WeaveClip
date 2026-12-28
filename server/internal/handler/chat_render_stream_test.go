@@ -111,3 +111,38 @@ func TestChatHandlerSSEStreamNonDryRunIncludesCommittedTimeline(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, latest.Version)
 }
+
+func TestRenderGetDownloadURLAndProxyUseExactSingleExtensionKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, format := range []string{"mp4", "webm", "mov"} {
+		t.Run(format, func(t *testing.T) {
+			store, err := storage.NewLocalDiskStorage(t.TempDir(), "http://localhost:8080")
+			require.NoError(t, err)
+			content := []byte("render-bytes-" + format)
+			renderRepo := repository.NewMockRenderRepo()
+			row := &model.Render{ProjectID: 1, Status: "completed", Format: format, DownloadURL: "stale"}
+			require.NoError(t, renderRepo.Create(row))
+			idStr := fmt.Sprintf("%d", row.ID)
+			key := fmt.Sprintf("renders/%s.%s", idStr, format)
+			require.NoError(t, store.Put(context.Background(), key, bytes.NewReader(content), int64(len(content)), renderMIME(format)))
+			projSvc := service.NewProjectService(repository.NewMockProjectRepo())
+			timelineSvc := service.NewTimelineService(repository.NewMockTimelineRepo(), projSvc)
+			renderSvc := service.NewRenderService(renderRepo, projSvc, timelineSvc, repository.NewMockAssetRepo(nil), nil)
+			h := NewRenderHandler(renderSvc, store)
+
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest("GET", "/api/renders/"+idStr, nil)
+			c.Params = gin.Params{{Key: "id", Value: idStr}}
+			c.Set("user_id", uint(1))
+			h.Get(c)
+
+			require.Equal(t, 200, w.Code, w.Body.String())
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			dlURL, _ := body["downloadUrl"].(string)
+			assert.Contains(t, dlURL, key, "downloadUrl must point to renders/<id>.<ext> with single dot")
+			assert.NotContains(t, dlURL, ".."+format)
+		})
+	}
+}

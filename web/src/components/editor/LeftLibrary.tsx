@@ -38,7 +38,7 @@ export function LeftLibrary() {
   const [category, setCategory] = useState<'all' | 'city' | 'food' | 'nature'>('all');
   const [captionText, setCaptionText] = useState(t('editor.textInputDefault'));
   const [fxToast, setFxToast] = useState<string | null>(null);
-  const [denoise, setDenoise] = useState(true);
+  const selectedClipForParams = tracks.flatMap((tr) => tr.clips).find((c) => c.id === selectedClipId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const audioAssets = assets.filter((a) => a.type === 'audio');
@@ -377,7 +377,14 @@ export function LeftLibrary() {
             </div>
             <div className="flex items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs">
               <span>{t('editor.inspector.denoise')}</span>
-              <Switch checked={denoise} onCheckedChange={setDenoise} aria-label={t('editor.inspector.denoise')} />
+              <Switch
+                checked={Boolean(selectedClipForParams?.params?.denoise)}
+                onCheckedChange={(checked) => {
+                  if (!selectedClipForParams) return;
+                  updateSelectedClip({ params: { ...selectedClipForParams.params, denoise: checked } }, t('editor.inspector.denoise'));
+                }}
+                aria-label={t('editor.inspector.denoise')}
+              />
             </div>
           </div>
         )}
@@ -386,20 +393,25 @@ export function LeftLibrary() {
           <div className="space-y-3 overflow-y-auto p-3 weave-scroll">
             <h3 className="text-[13px] font-semibold">{t('editor.transPanelTitle')}</h3>
             <p className="text-xs leading-relaxed text-weave-txt3">{t('editor.transDesc')}</p>
-            {['叠化', '闪白', '推近', '硬切卡点'].map((name) => (
+            {[
+              { value: 'fade', label: t('editor.transFade') },
+              { value: 'fadewhite', label: t('editor.transWhite') },
+              { value: 'circleopen', label: t('editor.transZoom') },
+              { value: '', label: t('editor.transCut') },
+            ].map((preset) => (
               <button
-                key={name}
+                key={preset.label}
                 type="button"
                 onClick={() => {
                   const targetId = selectedClipId || tracks.flatMap((t) => t.clips).find((c) => playhead >= c.start && playhead < c.start + c.duration)?.id;
                   if (!targetId) return;
                   if (targetId !== selectedClipId) selectClip(targetId);
-                  updateSelectedClip({ transition: name }, `转场：${name}`);
+                  updateSelectedClip({ transition: preset.value }, `转场：${preset.label}`);
                   flash(t('editor.transApplied'));
                 }}
                 className="flex w-full items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs text-weave-txt hover:border-weave-teal/50 cursor-pointer"
               >
-                <span>{name}</span>
+                <span>{preset.label}</span>
                 <Play size={12} className="text-weave-teal" />
               </button>
             ))}

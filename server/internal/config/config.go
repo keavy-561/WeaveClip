@@ -25,9 +25,9 @@ type StorageConfig struct {
 type Config struct {
 	Server struct {
 		Port              int           `yaml:"port"`
-		Mode              string        `yaml:"mode"` // debug | release
-		RequestTimeout    time.Duration `yaml:"request_timeout"`      // 兼容字段：纳秒
-		RequestTimeoutSec int           `yaml:"request_timeout_sec"`  // 推荐字段：秒
+		Mode              string        `yaml:"mode"`                // debug | release
+		RequestTimeout    time.Duration `yaml:"request_timeout"`     // 兼容字段：纳秒
+		RequestTimeoutSec int           `yaml:"request_timeout_sec"` // 推荐字段：秒
 	} `yaml:"server"`
 
 	Database struct {
@@ -53,8 +53,13 @@ type Config struct {
 	} `yaml:"jwt"`
 
 	AI struct {
-		OpenAIKey    string `yaml:"openai_api_key"`
-		AnthropicKey string `yaml:"anthropic_api_key"`
+		Provider         string `yaml:"provider"`
+		OpenAIKey        string `yaml:"openai_api_key"`
+		AnthropicKey     string `yaml:"anthropic_api_key"`
+		OpenAIBaseURL    string `yaml:"openai_base_url"`
+		OpenAIModel      string `yaml:"openai_model"`
+		AnthropicBaseURL string `yaml:"anthropic_base_url"`
+		AnthropicModel   string `yaml:"anthropic_model"`
 	} `yaml:"ai"`
 
 	FFmpeg struct {
@@ -163,6 +168,9 @@ func overrideFromEnv(cfg *Config) {
 	if v := os.Getenv("STORAGE_REGION"); v != "" {
 		cfg.Storage.Region = v
 	}
+	if v := os.Getenv("STORAGE_SECURE"); v != "" {
+		cfg.Storage.Secure = v == "true" || v == "1"
+	}
 	if v := os.Getenv("JWT_SECRET"); v != "" {
 		cfg.JWT.Secret = v
 	}
@@ -176,6 +184,21 @@ func overrideFromEnv(cfg *Config) {
 	}
 	if v := os.Getenv("ANTHROPIC_API_KEY"); v != "" {
 		cfg.AI.AnthropicKey = v
+	}
+	if v := os.Getenv("AI_PROVIDER"); v != "" {
+		cfg.AI.Provider = v
+	}
+	if v := os.Getenv("OPENAI_BASE_URL"); v != "" {
+		cfg.AI.OpenAIBaseURL = v
+	}
+	if v := os.Getenv("OPENAI_MODEL"); v != "" {
+		cfg.AI.OpenAIModel = v
+	}
+	if v := os.Getenv("ANTHROPIC_BASE_URL"); v != "" {
+		cfg.AI.AnthropicBaseURL = v
+	}
+	if v := os.Getenv("ANTHROPIC_MODEL"); v != "" {
+		cfg.AI.AnthropicModel = v
 	}
 	if v := os.Getenv("FFMPEG_BINARY_PATH"); v != "" {
 		cfg.FFmpeg.BinaryPath = v

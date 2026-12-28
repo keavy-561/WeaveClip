@@ -52,4 +52,6 @@ export type EditingOperation =
   | { operation: 'change_music'; assetId: string }
   | { operation: 'change_speed'; clipId: string; speed: number }
   | { operation: 'change_volume'; clipId: string; volume: number }
+  | { operation: 'adjust_color'; clipId: string; brightness?: number; contrast?: number }
+  | { operation: 'set_transition'; clipId: string; transition: string }
   | { operation: 'batch'; operations: EditingOperation[] };

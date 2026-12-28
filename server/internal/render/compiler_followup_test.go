@@ -22,12 +22,14 @@ func TestCompileSelectsMainVideoTrackNotPiP(t *testing.T) {
 	]}`
 	var dsl ai.DSLTimeline
 	require.NoError(t, json.Unmarshal([]byte(raw), &dsl))
-	plan, err := Compile(&dsl, map[string]string{"1": "/tmp/a.mp4", "2": "/tmp/b.mp4", "99": "/tmp/pip.mp4"}, Options{WorkDir: "/work", Output: "out.mp4", Width: 1920, Height: 1080})
+	plan, err := Compile(&dsl, map[string]string{"1": "/tmp/a.mp4", "2": "/tmp/b.mp4", "99": "/tmp/pip.mp4"}, Options{WorkDir: "/work", Output: "out.mp4", Width: 1920, Height: 1080, AssetAudio: map[string]bool{"1": true, "2": true, "99": false}})
 	require.NoError(t, err)
 	joined := strings.Join(plan.Steps[0].Args, " ")
 	assert.Contains(t, joined, "/tmp/a.mp4")
 	assert.Contains(t, joined, "/tmp/b.mp4")
-	assert.NotContains(t, joined, "/tmp/pip.mp4", "PiP overlay must not replace main video track")
+	assert.Contains(t, joined, "/tmp/pip.mp4", "PiP asset is composited as overlay rather than dropped")
+	assert.Contains(t, joined, "overlay=", "PiP overlay filter must be present")
+	assert.Contains(t, joined, "[0:v]", "main track clips must map to primary input")
 }
 
 func TestBuildEqFilterConvertsPercentageToFFmpegRange(t *testing.T) {

@@ -16,9 +16,6 @@ const param = (clip: Clip | undefined, key: string, fallback: number): number =>
 export function InspectorPanel() {
   const { t } = useAppTranslation();
   const [tab, setTab] = useState<'visual' | 'audio' | 'speed' | 'anim' | 'ai'>('visual');
-  const [denoise, setDenoise] = useState(true);
-  const [interp, setInterp] = useState(true);
-  const [pitch, setPitch] = useState(true);
   const [aiApplied, setAiApplied] = useState(false);
 
   const updateSelectedClip = useEditorStore((s) => s.updateSelectedClip);
@@ -35,6 +32,11 @@ export function InspectorPanel() {
     }
     return undefined;
   });
+
+  // 开关状态直接来自选中片段的 params（与 FFmpeg 编译器默认值保持一致：denoise/interp 默认关，pitch 默认开）
+  const denoise = Boolean(selectedClip?.params?.denoise);
+  const interp = Boolean(selectedClip?.params?.interp);
+  const pitch = selectedClip?.params?.pitch !== false && selectedClip?.params?.pitch !== 0;
 
   const tabs = [
     { id: 'visual' as const, label: t('editor.inspector.visual'), icon: SlidersHorizontal },
@@ -132,7 +134,11 @@ export function InspectorPanel() {
             {renderRow(t('editor.inspector.volume'), Math.round((selectedClip.volume ?? 1) * 100), 0, 200, 1, (v) => ({ volume: v / 100 }), '%', t('editor.inspector.volume'))}
             <div className="flex items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs">
               <span>{t('editor.inspector.denoise')}</span>
-              <Switch checked={denoise} onCheckedChange={setDenoise} aria-label={t('editor.inspector.denoise')} />
+              <Switch
+                checked={denoise}
+                onCheckedChange={(checked) => selectedClip && updateSelectedClip({ params: { ...selectedClip.params, denoise: checked } }, t('editor.inspector.denoise'))}
+                aria-label={t('editor.inspector.denoise')}
+              />
             </div>
           </div>
         )}
@@ -146,11 +152,19 @@ export function InspectorPanel() {
             </div>
             <div className="flex items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs">
               <span>{t('editor.inspector.interp')}</span>
-              <Switch checked={interp} onCheckedChange={setInterp} aria-label={t('editor.inspector.interp')} />
+              <Switch
+                checked={interp}
+                onCheckedChange={(checked) => selectedClip && updateSelectedClip({ params: { ...selectedClip.params, interp: checked } }, t('editor.inspector.interp'))}
+                aria-label={t('editor.inspector.interp')}
+              />
             </div>
             <div className="flex items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs">
               <span>{t('editor.inspector.pitch')}</span>
-              <Switch checked={pitch} onCheckedChange={setPitch} aria-label={t('editor.inspector.pitch')} />
+              <Switch
+                checked={pitch}
+                onCheckedChange={(checked) => selectedClip && updateSelectedClip({ params: { ...selectedClip.params, pitch: checked } }, t('editor.inspector.pitch'))}
+                aria-label={t('editor.inspector.pitch')}
+              />
             </div>
           </div>
         )}
@@ -184,7 +198,7 @@ export function InspectorPanel() {
           <div className="space-y-3">
             {[
               { title: t('editor.inspector.aiEnhance'), desc: t('editor.inspector.aiEnhanceDesc'), patch: { brightness: 8, contrast: 12 } },
-              { title: t('editor.inspector.aiMatting'), desc: t('editor.inspector.aiMattingDesc'), patch: { params: { ...selectedClip.params, cutout: 1 } } },
+              { title: t('editor.inspector.aiMatting'), desc: t('editor.inspector.aiMattingDesc'), patch: { params: { ...selectedClip.params, cutout: true, cutoutColor: selectedClip.params?.cutoutColor ?? '00FF00' } } },
             ].map((item) => (
               <div key={item.title} className="rounded-xl border border-weave-ai/30 bg-weave-ai/8 p-3">
                 <div className="text-xs font-semibold text-[#D7D0FF]">{item.title}</div>
@@ -199,6 +213,31 @@ export function InspectorPanel() {
                 </Button>
               </div>
             ))}
+            {selectedClip.params?.cutout === true || selectedClip.params?.cutout === 1 ? (
+              <div className="rounded-xl border border-weave-line bg-weave-elev p-3 text-xs" data-testid="cutout-controls">
+                <div className="flex items-center justify-between">
+                  <span className="text-weave-txt2">{t('editor.inspector.cutoutColor')}</span>
+                  <label className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] text-weave-txt3">#{String(selectedClip.params?.cutoutColor ?? '00FF00').replace('#', '').toUpperCase()}</span>
+                    <input
+                      type="color"
+                      aria-label={t('editor.inspector.cutoutColor')}
+                      value={`#${String(selectedClip.params?.cutoutColor ?? '00FF00').replace('#', '')}`}
+                      onChange={(e) => updateSelectedClip({ params: { ...selectedClip.params, cutout: true, cutoutColor: e.target.value.replace('#', '').toUpperCase() } }, t('editor.inspector.cutoutColor'))}
+                      className="h-7 w-10 cursor-pointer rounded border border-weave-line2 bg-transparent p-0.5"
+                    />
+                  </label>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2.5 w-full"
+                  onClick={() => updateSelectedClip({ params: { ...selectedClip.params, cutout: false } }, t('editor.inspector.cutoutClear'))}
+                >
+                  {t('editor.inspector.cutoutClear')}
+                </Button>
+              </div>
+            ) : null}
             {aiApplied && <div className="text-center text-xs text-weave-teal">{t('editor.inspector.aiApplied')}</div>}
           </div>
         )}

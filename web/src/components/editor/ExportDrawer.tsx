@@ -20,7 +20,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const [format, setFormat] = useState('mp4');
   const [resolution, setResolution] = useState('1080p');
   const [fps, setFps] = useState(30);
-  const [quality, setQuality] = useState<'high' | 'mid'>('high');
+  const [quality, setQuality] = useState<'high' | 'mid' | 'low'>('high');
   const [progress, setProgress] = useState(0);
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
@@ -72,7 +72,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
         setSavingFirst(false);
         if (cancelled) return;
         renderService
-        .start(projectId, { format: 'mp4', resolution: backendResolution, fps })
+        .start(projectId, { format, resolution: backendResolution, fps, quality })
         .then((res: unknown) => {
           if (cancelled) return;
           const r = unwrap(res);
@@ -122,7 +122,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       });
     }, 110);
     return () => clearInterval(timer);
-  }, [state, format, resolution, fps, projectId, t]);
+  }, [state, format, resolution, fps, quality, projectId, t]);
 
   if (!open) return null;
 
@@ -143,7 +143,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url;
-          link.download = `WeaveClip-${projectId}-${renderId}.mp4`;
+          link.download = `WeaveClip-${projectId}-${renderId}.${format}`;
           document.body.appendChild(link);
           link.click();
           link.remove();
@@ -198,26 +198,21 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           <div>
             <label className="mb-2 block text-xs font-medium text-weave-txt2">{t('editor.export.format')}</label>
             <div className="grid grid-cols-3 gap-2">
-              {['mp4', 'mov', 'webm'].map((f) => {
-                const unsupported = isRealApiMode() && f !== 'mp4';
-                return (
-                  <button
-                    key={f}
-                    type="button"
-                    disabled={unsupported}
-                    onClick={() => !unsupported && setFormat(f)}
-                    className={cn(
-                      'rounded-lg border py-2 font-mono text-xs uppercase cursor-pointer',
-                      format === f ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2',
-                      unsupported && 'cursor-not-allowed opacity-40'
-                    )}
-                  >
-                    {f}
-                  </button>
-                );
-              })}
+              {['mp4', 'mov', 'webm'].map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFormat(f)}
+                  className={cn(
+                    'rounded-lg border py-2 font-mono text-xs uppercase cursor-pointer',
+                    format === f ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2'
+                  )}
+                >
+                  {f}
+                </button>
+              ))}
             </div>
-            {isRealApiMode() && <p className="mt-1.5 text-[10.5px] text-weave-txt3">{t('editor.export.mp4Only')}</p>}
+            {isRealApiMode() && <p className="mt-1.5 text-[10.5px] text-weave-txt3">{t('editor.export.formatHint')}</p>}
           </div>
 
           <div>
@@ -244,13 +239,12 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
 
           <div>
             <label className="mb-2 block text-xs font-medium text-weave-txt2">{t('editor.export.quality')}</label>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setQuality('high')} className={cn('rounded-lg border py-2 text-xs cursor-pointer', quality === 'high' ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2')}>
-                {t('editor.export.qHigh')}
-              </button>
-              <button type="button" onClick={() => setQuality('mid')} className={cn('rounded-lg border py-2 text-xs cursor-pointer', quality === 'mid' ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2')}>
-                {t('editor.export.qMid')}
-              </button>
+            <div className="grid grid-cols-3 gap-2">
+              {(['high', 'mid', 'low'] as const).map((q) => (
+                <button key={q} type="button" onClick={() => setQuality(q)} className={cn('rounded-lg border py-2 text-xs cursor-pointer', quality === q ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2')}>
+                  {q === 'high' ? t('editor.export.qHigh') : q === 'mid' ? t('editor.export.qMid') : t('editor.export.qLow')}
+                </button>
+              ))}
             </div>
           </div>
 

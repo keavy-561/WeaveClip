@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -96,45 +96,22 @@ func (h *ChatHandler) chatStream(c *gin.Context, projectID uint, req ChatRequest
 	if !send("status", gin.H{"type": "status", "stage": "analyzing"}) {
 		return
 	}
-	result, err := h.chats.ChatWithOptions(projectID, currentUserID(c), req.Message, req.SelectedClipID, req.DryRun)
-	if err != nil {
-		msg := "failed to process chat edit"
-		if errors.Is(err, service.ErrProjectNotFound) {
-			msg = "project not found"
-		} else if errors.Is(err, service.ErrTimelineNotFound) {
-			msg = "project has no timeline yet, generate or create one first"
+	var result *service.ChatResult
+	var err error
+	// 直接流式调用 ChatWithOptions 的流式版本：真实模型逐 token 回调，不再伪造 time.Sleep 分片
+	result, err = h.chats.ChatStreamWithOptions(c.Request.Context(), projectID, currentUserID(c), req.Message, req.SelectedClipID, req.DryRun, func(text string) error {
+		if !send("delta", gin.H{"type": "delta", "content": text}) {
+			return io.ErrClosedPipe
 		}
-		send("error", gin.H{"type": "error", "message": msg})
+		return nil
+	})
+	if err != nil {
+		if c.Request.Context().Err() != nil {
+			return // 客户端已断开
+		}
+		send("error", gin.H{"type": "error", "message": publicChatError(err)})
 		return
 	}
-
-	runes := []rune(result.Reply)
-	const step = 8
-	for i := 0; i < len(runes); i += step {
-		select {
-		case <-c.Request.Context().Done():
-			return
-		default:
-		}
-		end := i + step
-		if end > len(runes) {
-			end = len(runes)
-		}
-		if !send("delta", gin.H{"type": "delta", "content": string(runes[i:end])}) {
-			return
-		}
-		// 轻微 pacing 让前端逐字流式渲染在本地与高速内网下同样可见（总耗时受控在 1.5s 内）
-		if len(runes) > step {
-			pause := 20 * time.Millisecond
-			maxTotal := 1500 * time.Millisecond
-			n := time.Duration((len(runes) + step - 1) / step)
-			if n > 0 && maxTotal/n < pause {
-				pause = maxTotal / n
-			}
-			time.Sleep(pause)
-		}
-	}
-
 	resultEvent := gin.H{"type": "result", "message": result.Reply, "operations": result.Operations}
 	if result.Timeline != nil && !req.DryRun {
 		resultEvent["timeline"] = gin.H{
@@ -144,4 +121,14 @@ func (h *ChatHandler) chatStream(c *gin.Context, projectID uint, req ChatRequest
 	}
 	send("result", resultEvent)
 	send("done", gin.H{"type": "done"})
+}
+
+func publicChatError(err error) string {
+	if errors.Is(err, service.ErrProjectNotFound) {
+		return "project not found"
+	}
+	if errors.Is(err, service.ErrTimelineNotFound) {
+		return "project has no timeline yet, generate or create one first"
+	}
+	return "AI 剪辑处理失败，请稍后重试或检查模型配置"
 }

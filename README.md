@@ -53,14 +53,14 @@ WeaveClip（织影）是一个 **AI Native 视频剪辑工作台**。专业五�
 
 | 模块 | 当前状态 | 说明 |
 | --- | --- | --- |
-| **AI 织剪副驾（assistant-ui）** | ✅ Mock + Real 落地 | 基于 `@assistant-ui/react` 原语与自定义 `ChatModelAdapter`；Real 模式经 `/chat` SSE 流式返回 `dryRun: true` 修改建议，确认预览后再写入正式时间线 |
+| **AI 织剪副驾（assistant-ui）** | ✅ 真模型流式 | 基于 `@assistant-ui/react` 与自定义 `ChatModelAdapter`；Real 模式调用 OpenAI 或 Anthropic 原生流式接口逐 token 推理，服务端从模型 JSON 流中实时提取自然语言回复下发 `delta`，确认修改单后才落库 |
 | **修改单预览 / 应用 / 撤销** | ✅ 闭环可用 | 预览时时间轴高亮受影响片段而不改动正式 DSL；应用后生成原生 `EditingOperation`，支持一键回退本次修改或 `Ctrl/⌘Z` |
 | **五区专业编辑器** | ✅ 可用 | 顶栏（撤销/重做/磁吸/品牌库/导出）· 左侧 9 类工具面板 · 16:9 / 9:16 / 1:1 预览台（rAF 时钟播放、字幕/PiP 叠加）· 右侧五 Tab 参数检查器 |
 | **多轨时间轴** | ✅ 交互完整 | T1 字幕 / V2 画中画 / V1 主视频 / A1 配乐；Pointer 拖拽移动、左右边缘修剪、相邻边缘磁吸、播放头点击/拖动定位、删除自动压实 |
 | **首页 / 草稿箱 & AI 创作引导** | ✅ 可用 | 草稿搜索与筛选、一句话需求直通创作页、4 幕叙事大纲预览、画幅/风格/自动字幕开关 |
 | **品牌库** | ✅ 可用 | 自定义品牌色实时写入 Tailwind v4 CSS Token `--color-weave-teal` |
-| **导出抽屉** | ✅ 前端 / Mock 闭环 | 参数映射 `POST /api/projects/:id/render`（格式 / 分辨率 / 帧率 / 码率档位），Mock 下演示进度与预览帧下载 |
-| **Go 剪辑与渲染后端** | ✅ 已具备 | DSL → FFmpeg `filter_complex` 纯函数编译（含 xfade 白名单防注入、SRT 字幕）、场景检测 + 可选 Whisper/Vision 抽帧分析、Asynq 队列与 WebSocket 进度 |
+| **多格式导出抽屉** | ✅ 真实 FFmpeg 出片 | 支持 MP4 / MOV / WebM 三种封装与高中低三档画质，导出前自动保存最新时间线，完成后按格式后缀经 JWT 鉴权代理下载成片 |
+| **Go 剪辑与渲染后端** | ✅ 全要素合成 | DSL → FFmpeg `filter_complex` 纯函数编译：主轨变速/调色/位移缩放旋转/空隙黑场/转场、画中画叠加与色度键抠像、原声+多路配乐混音（变速/保调/降噪/音量）、带样式 ASS 中文字幕烧录；支持 Whisper API 转写与 Vision 分析 |
 
 ### 🛠 前端技术栈
 
@@ -72,7 +72,7 @@ WeaveClip（织影）是一个 **AI Native 视频剪辑工作台**。专业五�
 | 编辑器状态 | **Zustand 5 + Immer 10** | 高性能局部订阅 + 不可变快照撤销/重做栈；拖拽/滑杆使用瞬态事务合并成单次撤销 |
 | 构建与框架 | **React 18.3 · TypeScript 5.6 · Vite 6** | 与 assistant-ui `peerDependencies`（React 18/19）完美兼容，保持低升级成本 |
 | 数据与多语言 | **TanStack Query 5 · Axios · i18next** | 服务端状态缓存与请求解耦；`zh.json` / `en.json` 双语由 CI `check:i18n` 强校验 |
-| 测试 | **Vitest 4 · Testing Library · jsdom** | 20 个用例覆盖剪辑纯函数、Store 撤销、AI 意图解析、assistant-ui 真实流式应用修改单与多页面交互 |
+| 测试 | **Vitest 4 · Testing Library · jsdom** | 51 个用例覆盖剪辑纯函数、Store 撤销、AI 意图解析、assistant-ui 真实流式应用修改单与多页面交互 |
 
 ### 🏗 系统架构
 
@@ -135,9 +135,34 @@ pnpm dev
 - **登录**：`/login` 调用 `POST /api/auth/login` 获取真实 JWT（失败展示后端错误，不写入假 token）。
 - **创建与导入**：`/create` 真实调用 `POST /api/projects` 创建项目、预签名直传所选素材并 `confirm` 确认（有素材时自动触发 `/generate`）；编辑器左侧导入素材同样直传到当前项目。
 - **编辑与保存**：`/editor/:projectId` 从后端加载项目信息与最新时间线（无时间线时创建空白骨架而非示例片段）；编辑和应用 AI 修改单后 **1.5s 防抖自动保存**为后端新时间线版本，也可点击顶栏状态或按 `Ctrl/⌘+S` 立即保存。
-- **AI 修改单确认后生效（SSE 流式）**：Real 模式下 AI 对话携带 `dryRun: true` 并走 SSE 流式接口（`status` / `delta` / `result` / `done` 事件，回复逐字实时上屏；代理不支持 SSE 时自动回退 JSON）。服务端只生成并校验操作、不提前落库，用户预览并点击“应用到时间轴”后才写入本地时间轴并由保存链路落库。
+- **AI 修改单确认后生效（真 token 流式 SSE）**：Real 模式下 AI 对话携带 `dryRun: true` 走 SSE 接口。后端直连 OpenAI `/chat/completions`（`stream: true`）或 Anthropic `/v1/messages`（`stream: true`）逐 token 读取推理流，用增量 JSON 字符串解析器实时提取 `message` 字段文字推给前端（不再等推理完再假分片，也不把原始 JSON 操作体刷给用户），完整 JSON 收齐后解析 `operations` 执行 dryRun 校验并下发 `result`；客户端断开连接会立即取消上游模型请求。
 - **首页真实草稿箱**：Real 模式下首页调用 `GET /api/projects` 展示真实项目（封面占位、时长、画幅、更新时间），点击卡片进入对应 `/editor/:id`；“继续上次创作”指向最近更新的真实项目，并提供空草稿引导与加载失败重试。
-- **导出真实成片与可靠下载**：导出前先保存最新时间线快照，按画布画幅换算精确像素尺寸（如 16:9 的 1080p → `1920x1080`，竖屏 → `1080x1920`）提交 `POST /render`（锁定 MP4，与后端 H.264 编码一致）。后端 FFmpeg worker 编译渲染完成后，前端通过带 JWT 鉴权的 `GET /api/renders/:id/download` 代理流下载成片（规避 Docker 内网 MinIO 地址不可达与跨域问题）。渲染编译器已按主视频轨选择片段、将百分比亮度/对比度换算为 FFmpeg `eq` 量纲。
+- **导出真实成片与多封装下载**：导出前先保存最新时间线快照，按画布画幅换算精确像素尺寸（如 16:9 的 1080p → `1920x1080`，竖屏 → `1080x1920`），并把所选封装格式（`mp4` / `mov` / `webm`）与画质档位（`high` / `mid` / `low`）提交给 `POST /render`。完成后前端经 `GET /api/renders/:id/download` 带 JWT 代理下载对应扩展名的真实视频文件（如 `WeaveClip-12-9.webm`）。
+- **保存不丢参数**：检查器的缩放、位置、旋转、不透明度、出入场动画、降噪、光流补帧、保持音调、色度键抠像（含抠像颜色）以及字幕样式（字号/颜色/位置/字体）全部写入 DSL `params` / `style` 落库并在重新加载时完整还原，不会保存后丢失。
+
+#### 渲染编译器实际合成的要素
+
+| 要素 | FFmpeg 实现 |
+| --- | --- |
+| 封装与编码 | `mp4`（libx264 + aac）、`mov`（libx264 + aac 256k）、`webm`（libvpx-vp9 + libopus）；`high`/`mid`/`low` 映射 CRF |
+| 主视频轨 | 支持图片片段循环时长、源区间 `trim` 与倍速 `setpts`、相邻片段 `xfade` 转场（防注入白名单）、无转场硬切 concat、时间线空隙自动补黑场 |
+| 画面参数 | 百分比亮度/对比度 → `eq` 量纲；缩放/位移/旋转叠到黑画布；`params.interp` 开启运动补偿光流插帧 `minterpolate` |
+| 画中画与抠像 | 叠加全部非主视频轨片段（非只取第一条）：`scale`/`posX`/`posY`/`rotate`/`opacity` 控制几何与透明度，开启抠像时应用 `chromakey` 色度键 |
+| 音频混音 | 主轨与画中画**原视频声** + 所有音频轨片段共同混音：`atempo`（保持音调）或 `asetrate`（变速变调）、`afftdn` 人声降噪、`volume` 音量、`adelay` 按时间线对齐，`amix` 后加 `alimiter` 防爆音 |
+| 字幕烧录 | 生成带样式的 ASS 字幕（字号、颜色、顶部/居中/底部位置、字体），通过 libass 烧录；Docker 镜像内置 `font-noto-cjk` 与文泉驿字体，中文不乱码 |
+
+#### 模型与对象存储环境变量
+
+未配置任何模型 Key 时后端自动使用内置启发式 `MockLLM`，方便离线跑通流程。配置以下任一模型 Key 即切换为真实大模型（服务端与 Worker 均已装配）：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `AI_PROVIDER` | 可选 `openai` / `anthropic` / `auto`（默认 `auto`：优先 Anthropic Key，其次 OpenAI Key） |
+| `OPENAI_API_KEY` | OpenAI 兼容接口 Key；用于对话模型，同时在未安装本地 `whisper` CLI 时自动启用 Whisper API 语音转写 |
+| `OPENAI_BASE_URL` / `OPENAI_MODEL` | 自定义兼容网关地址（默认 `https://api.openai.com/v1`）与模型名（默认 `gpt-4o-mini`） |
+| `ANTHROPIC_API_KEY` | Anthropic Messages API Key，原生支持 SSE 流式 |
+| `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL` | 自定义 Anthropic 网关与模型名 |
+| `STORAGE_PROVIDER` / `STORAGE_ENDPOINT` / `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` / `STORAGE_BUCKET` / `STORAGE_SECURE` | 对象存储配置；`docker-compose.yml` 已为 server 与 worker 预置容器内直连 `minio:9000`，避免回退容器本地临时目录 |
 
 ### ⌨️ 编辑器快捷键
 
@@ -164,7 +189,7 @@ web/src/
 ├── pages/                # Home / Create / Editor / Login
 ├── services/             # Axios 服务层（api / asset / timeline / generate / auth）
 ├── stores/editorStore.ts # Zustand + Immer 时间轴状态、撤销栈与修改单生命周期
-├── types/                # VideoDSL、Clip、12 种 EditingOperation 类型契约
+├── types/                # VideoDSL、Clip、13 种 EditingOperation 类型契约
 ├── utils/
 │   ├── chatAdapter.ts    # assistant-ui ChatModelAdapter（Mock 流式 + Real API）
 │   ├── aiMockPlan.ts     # 中英双语意图解析 → 原生 EditingOperation[]
@@ -185,17 +210,27 @@ pnpm build
 pnpm run check:i18n
 ```
 
-当前测试状态：**6 个测试文件、20 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。后端在 `server/` 下可运行 `go build ./...` 与 `go test ./...`。
+当前前端测试状态：**11 个测试文件、51 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。
+
+后端在 `server/` 下运行门禁与真实出片测试：
+
+```bash
+go vet ./...
+go test -race ./...
+# 本机装有 ffmpeg / ffprobe 与中文字体时，开启真实 FFmpeg 端到端出片验证（画中画/图片/转场/抠像/混音/ASS 字幕/MOV/WebM）：
+WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
+```
 
 ### 🗺 Roadmap
 
-- [x] 基础多轨时间线与 12 种 `EditingOperation` 契约
+- [x] 基础多轨时间线与 13 种 `EditingOperation` 契约
 - [x] DSL → FFmpeg 渲染编译器（含字幕生成、转场防注入白名单）
 - [x] 场景检测、可选 Whisper 转写与 Vision 抽帧分析链路
 - [x] **UI 2.0 重构**：深色石墨视觉体系、assistant-ui 织剪栏、可预览/可撤销修改单、多轨交互时间轴
-- [ ] LLM 推理 token 级流式接入 `/chat` SSE（当前 `/chat` 已实现 SSE 分片下发 `delta`/`result`/`done` 事件并由前端逐字渲染，底层模型推理完成后分片推送）
-- [ ] PiP 画中画轨叠加合成与 `mov`/`webm` 多封装输出（当前渲染主视频轨 + 字幕 SRT + 背景音乐轨，导出锁定 MP4）
-- [ ] 预览阶段接入 `<video>` 多源同步解码或 WebCodecs 帧精确渲染（当前以片段关键帧预览为主）
+- [x] LLM 推理 token 级流式接入 `/chat` SSE（OpenAI / Anthropic 原生流式读取 + 增量提取 `message` 字段，请求上下文取消传播）
+- [x] 画中画叠加合成、原声与多轨混音、带样式 ASS 字幕与 `mp4`/`mov`/`webm` 多封装导出
+- [x] 检查器全部视觉/音频/变速/抠像参数真实落库并由 FFmpeg 渲染生效
+- [ ] 预览阶段接入 `<video>` 多源同步解码或 WebCodecs 帧精确渲染（当前预览以素材缩略图与参数叠加预览为主，最终画面以 FFmpeg 出片为准）
 - [ ] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪
 - [ ] 自定义滤镜/转场插件与云端模板协作
 
