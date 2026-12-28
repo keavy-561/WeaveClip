@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -62,7 +63,7 @@ func TestRenderDownloadProxiesCompletedMP4(t *testing.T) {
 	require.NoError(t, renderRepo.Create(row))
 	idStr := fmt.Sprintf("%d", row.ID)
 	key := fmt.Sprintf("renders/%s.mp4", idStr)
-	require.NoError(t, store.Put(t.Context(), key, bytes.NewReader(content), int64(len(content)), "video/mp4"))
+	require.NoError(t, store.Put(context.Background(), key, bytes.NewReader(content), int64(len(content)), "video/mp4"))
 	projSvc := service.NewProjectService(repository.NewMockProjectRepo())
 	timelineSvc := service.NewTimelineService(repository.NewMockTimelineRepo(), projSvc)
 	renderSvc := service.NewRenderService(renderRepo, projSvc, timelineSvc, repository.NewMockAssetRepo(nil), nil)
