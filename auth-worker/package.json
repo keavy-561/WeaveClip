@@ -1,0 +1,18 @@
+{
+  "name": "weaveclip-auth-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate:local": "wrangler d1 migrations apply weaveclip-auth --local",
+    "migrate:remote": "wrangler d1 migrations apply weaveclip-auth --remote",
+    "test": "node --experimental-strip-types --test src/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~5.6.2",
+    "wrangler": "^4.0.0"
+  }
+}

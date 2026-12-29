@@ -1,4 +1,10 @@
 @import "tailwindcss";
+@import "./styles/boardui/theme.css";
+@import "./styles/boardui/typography.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant rtl (&:where([dir="rtl"], [dir="rtl"] *));
+@custom-variant ltr (&:where([dir="ltr"], [dir="ltr"] *));
 
 @theme {
   --color-weave-bg: #131417;
@@ -26,7 +32,8 @@ html, body, #root {
   -webkit-font-smoothing: antialiased;
 }
 
-* {
+/* 暗色应用页面的默认边框色；官网（.wc-landing）与登录页（.wc-light）使用各自的浅色边框 */
+*:not(.wc-landing, .wc-landing *, .wc-light, .wc-light *) {
   border-color: #2E3037;
 }
 

@@ -117,4 +117,6 @@ type UserRepository interface {
 	GetByEmail(email string) (*model.User, error)
 	Create(user *model.User) error
 	GetByID(id uint) (*model.User, error)
+	GetByCFSub(sub string) (*model.User, error)
+	Update(user *model.User) error
 }

@@ -112,6 +112,27 @@ func main() {
 	authService := service.NewAuthService(userRepo)
 	authHandler := handler.NewAuthHandler(authService)
 
+	// 统一身份认证（Cloudflare Worker + D1）：AUTH_MODE=cloudflare 时 Go 只验签微服务签发的 JWT
+	// 并把 cf_sub 桥接为本地 users.id；local 模式保留 /api/auth/register|login 供本地开发与单测使用。
+	authMode := strings.ToLower(strings.TrimSpace(os.Getenv("AUTH_MODE")))
+	if authMode == "" {
+		authMode = middleware.AuthModeLocal
+	}
+	if authMode != middleware.AuthModeLocal && authMode != middleware.AuthModeCloudflare {
+		slog.Error("invalid AUTH_MODE (expected local|cloudflare)", "auth_mode", authMode)
+		os.Exit(1)
+	}
+	if env == "prod" && authMode != middleware.AuthModeCloudflare {
+		slog.Error("APP_ENV=prod requires AUTH_MODE=cloudflare (unified identity service)")
+		os.Exit(1)
+	}
+	var cfProvisioner middleware.CFUserProvisioner
+	if authMode == middleware.AuthModeCloudflare {
+		cfProvisioner = service.NewCFUserService(userRepo)
+	}
+	middleware.InitAuthMode(authMode, cfProvisioner)
+	slog.Info("auth mode configured", "auth_mode", authMode)
+
 	var assetRepo repository.AssetRepository
 	if db != nil {
 		assetRepo = repository.NewGormAssetRepo(db)
@@ -251,8 +272,12 @@ func main() {
 
 		auth := api.Group("/auth")
 		{
-			auth.POST("/register", authHandler.Register)
-			auth.POST("/login", authHandler.Login)
+			// 本地模式保留邮箱密码注册/登录；cloudflare 模式下账号统一由认证微服务签发，
+			// 这两个端点不再注册（404），避免绕过统一认证。
+			if authMode == middleware.AuthModeLocal {
+				auth.POST("/register", authHandler.Register)
+				auth.POST("/login", authHandler.Login)
+			}
 			auth.GET("/me", middleware.Auth(), authHandler.Me)
 		}
 

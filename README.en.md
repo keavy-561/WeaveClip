@@ -10,7 +10,9 @@
     <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.6" />
     <img src="https://img.shields.io/badge/assistant--ui-0.16-8B7CFF" alt="assistant-ui" />
     <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
+    <img src="https://img.shields.io/badge/BoardUI-React_Aria-155DFC" alt="BoardUI" />
     <img src="https://img.shields.io/badge/Go-1.23+-00ADD8?logo=go&logoColor=white" alt="Go" />
+    <img src="https://img.shields.io/badge/Cloudflare_Workers_+_D1-Auth-F38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers + D1" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License" /></a>
   </p>
 
@@ -21,7 +23,9 @@
 
 ---
 
-**WeaveClip** is an **AI-native video editing workspace**. Its five-zone professional layout benchmarks CapCut Pro (Jianying), but the soul is different: **AI is not a black-box auto-editor — it is your editing co-pilot**. Every conversation produces an **Edit Proposal** that you can **preview, apply and undo**; nothing lands on the real timeline until you confirm it.
+**WeaveClip** is an **AI-native video editing workspace**: official website + post-login web demo + five-zone pro editor + Go editing/render backend + a Cloudflare unified auth microservice. The editor benchmarks CapCut Pro (Jianying), but the soul is different: **AI is not a black-box auto-editor — it is your editing co-pilot**. Every conversation produces an **Edit Proposal** that you can **preview, apply and undo**; nothing lands on the real timeline until you confirm it.
+
+> **Product form today**: the landing page (`/`) and login page (`/login`) are live; after login the web app is a **demo edition** (`/app`: basic demo features + light WebM export). Full uploads, real LLMs / Whisper and FFmpeg rendering come from the Go backend / self-hosted deployment. **A desktop installer (Electron / Tauri packaging) is not implemented yet and is tracked in the Roadmap.**
 
 > All screenshots below come from the real running frontend, not static mock-ups.
 
@@ -68,12 +72,13 @@
 | Area | Choice | Why |
 | --- | --- | --- |
 | AI chat & primitives | **assistant-ui 0.16** (`@assistant-ui/react`) | `ThreadPrimitive` / `MessagePrimitive` / `ComposerPrimitive` / `ThreadPrimitive.Suggestion` out of the box; custom `ChatModelAdapter` supports streaming and `data` parts — no hand-rolled chat state machine |
-| Component base | **Radix UI + shadcn-style primitives** | Unstyled accessible foundations (Slider, Switch, Dialog, Slot) with visuals fully under our control — no admin-dashboard look |
+| In-app component base | **Radix UI + shadcn-style primitives** | Unstyled accessible foundations (Slider, Switch, Dialog, Slot) with visuals fully under our control — no admin-dashboard look |
+| Landing / login components | **BoardUI native free components** (React Aria + Tailwind v4, source copied to `web/src/components/base`) | Button / ButtonLink / SocialButton / Input / Badge copy-paste sources used directly to match the reference site without hand-rolling; paid components covered by the same approach as our lumiDesign re-implementation |
 | Styling | **Tailwind CSS v4** (`@tailwindcss/vite`) | `@theme` tokens drive the deep graphite palette and live brand-color switching, without global SCSS injection |
 | Editor state | **Zustand 5 + Immer 10** | Fast partial subscriptions + immutable snapshot undo/redo stack; drags and slider scrubbing collapse into a single undo entry via transient transactions |
 | Framework & build | **React 18.3 · TypeScript 5.6 · Vite 6** | Matches assistant-ui `peerDependencies` (React 18/19) and keeps upgrade cost low |
 | Data & i18n | **TanStack Query 5 · Axios · i18next** | Server-state caching decoupled from requests; `zh.json` / `en.json` strictly validated by the CI `check:i18n` gate |
-| Testing | **Vitest 4 · Testing Library · jsdom** | 69 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow and multi-page interactions |
+| Testing | **Vitest 4 · Testing Library · jsdom** | 13 test files / 81 tests covering timeline pure functions, store undo, AI intent parsing, a real assistant-ui streaming apply-proposal flow, landing / login / light-export helpers and multi-page interactions |
 
 ### 🏗 Architecture
 
@@ -96,6 +101,43 @@ flowchart LR
     Worker -->|"WebSocket progress /ws"| Web
 ```
 
+### 🌐 Landing Page, Unified Auth & Web Demo
+
+| Part | Implementation |
+| --- | --- |
+| **Landing `/`** | Dark immersive hero + white content sections inspired by ai4picture.gemmae.dev: floating glass nav, blue `#155dfc` / white pill buttons, three-column intro tags, browser-frame screenshot, six capability cards, three-step workflow screenshot switcher, model / tool / infra pill matrix, dark CTA and four-column footer; bilingual zh/en toggle; built with BoardUI native Button / ButtonLink (React Aria) |
+| **Login `/login`** | Light split layout (brand panel + login card). **Only Google sign-up/sign-in and one-click demo login are open**: in remote mode the official Google Identity Services button renders with the Client ID from `GET /v1/auth/config`, and the demo button mints a `role=demo` session. Apple / email code / WeChat entries stay visible but disabled with a “Soon” label; Cloudflare Turnstile is wired with automatic reset after failures |
+| **Auth microservice `auth-worker/`** | Cloudflare Worker + D1, zero runtime dependencies (HS256 JWT via Web Crypto). Google ID tokens verified via JWKS RS256 (`aud` / `iss` / `exp` / `nbf` / `email_verified`); access 1h + refresh 30d (stored in D1, rotated on every refresh, reuse of a revoked token nukes all sessions of that user); Turnstile siteverify; Resend 6-digit email OTP (peppered hash, 10 min TTL, lock after 5 failures, 60s cooldown, disabled by default); D1 atomic IP/email rate limiting; CORS allow-list and 16KB body cap. See [`auth-worker/README.md`](./auth-worker/README.md) |
+| **Go backend verification bridge** | With `AUTH_MODE=cloudflare`, local email/password endpoints are not registered; `Auth()` / `WSQueryAuth()` verify the microservice JWT (HS256, `iss=weaveclip-auth`, `aud=weaveclip`, `exp` required), look up the local user by `cf_sub`, link by email or create a new one (`role` accepts only `demo` / `user`), then map to the local `user_id`. `APP_ENV=prod` requires `AUTH_MODE=cloudflare`. Local dev keeps `AUTH_MODE=local` for the legacy flow |
+| **Web demo `VITE_WEB_DEMO=true`** | After signing in from the landing page, `/app` keeps drafts, timeline editing, preview, AI chat demo and **light export** (`utils/lightExport.ts`: Canvas frame drawing + MediaRecorder WebM, first 12 seconds max, “WeaveClip Web Demo” watermark, no audio track). A demo banner is shown on top. Real uploads, LLM / Whisper and multi-container FFmpeg rendering still require the Go backend / desktop app |
+| **Desktop app** | Planned (Electron / Tauri); no desktop installer ships in this repo yet. Web business logic and unified auth are already structured for reuse by a desktop shell |
+
+Deployment secrets and steps live in [`auth-worker/README.md`](./auth-worker/README.md). Required configuration:
+
+| Variable | Where | Notes |
+| --- | --- | --- |
+| `VITE_API_MODE` / `VITE_API_BASE_URL` | `web/.env.local` | `mock` local demo / `real` talks to the Go backend |
+| `VITE_AUTH_API_BASE` | `web/.env.local` | Auth microservice URL (`http://localhost:8787` locally, the Worker domain in production) |
+| `VITE_WEB_DEMO` | `web/.env.local` | `true` enables the web demo (forced demo data + light WebM export) |
+| `JWT_SECRET` | Worker secret + Go env | **Must match on both sides**, ≥ 32 random characters |
+| `GOOGLE_CLIENT_ID` | Worker `[vars]` | Google OAuth Web Client ID (add site domain and `localhost:3000/4173` to Authorized JavaScript origins) |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | Worker `[vars]` / secret | Cloudflare Turnstile human verification |
+| `RESEND_API_KEY` / `RESEND_FROM` | Worker secrets | Email OTP (`ENABLE_EMAIL_OTP=true` to open) |
+| `ALLOWED_ORIGINS` / `APP_URL` | Worker `[vars]` | CORS allow-list and site URL |
+
+```bash
+# Run the auth microservice locally (details in auth-worker/README.md)
+cd auth-worker
+npx wrangler d1 migrations apply weaveclip-auth --local
+cp .dev.vars.example .dev.vars   # fill JWT_SECRET / GOOGLE_CLIENT_ID / TURNSTILE_* / RESEND_*
+npx wrangler dev                 # http://localhost:8787
+
+# Frontend with unified auth + web demo
+cd web && echo "VITE_API_MODE=real
+VITE_AUTH_API_BASE=http://localhost:8787
+VITE_WEB_DEMO=true" > .env.local && pnpm dev
+```
+
 ### 🚀 Quick Start
 
 > Requires **Node.js 20+** and **pnpm 9** (pinned via `packageManager: pnpm@9.15.9`; just run `corepack enable`).
@@ -111,7 +153,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `http://localhost:3000` (home), `/create` (creation brief) or `/editor/demo-tokyo` (pro editor, loaded by default).
+Open `http://localhost:3000` (official landing page; the Login button goes to `/login`, which supports demo / mock Google one-click sign-in in Mock mode), then `/app` (workspace drafts) after sign-in — or go straight to `/create` (creation brief) / `/editor/demo-tokyo` (pro editor).
 
 16 local high-resolution sample thumbnails and a Tokyo-trip demo project are bundled — no external image hosting required.
 
@@ -133,7 +175,7 @@ pnpm dev
 Or start the whole stack at once with `docker compose up -d --build` and visit `http://localhost` through the Nginx entry.
 
 End-to-end flows enabled in real mode:
-- **Sign in / Register**: `/login` offers password sign-in and account creation tabs; signing in calls `POST /api/auth/login` for a real JWT, while registering calls `POST /api/auth/register` then automatically signs in to obtain the JWT (backend errors are surfaced, never a fake token).
+- **Unified identity**: the landing page and the app share `/login` (Google sign-in + one-click demo account; other methods kept but disabled). The default remote mode uses the Cloudflare Worker `auth-worker/` to issue JWTs (`VITE_AUTH_API_BASE`), and the Go backend in `AUTH_MODE=cloudflare` only verifies them and provisions/links local users; local dev may keep `AUTH_MODE=local` to retain the legacy email/password endpoints.
 - **Create & import**: `/create` calls `POST /api/projects`, uploads chosen media via presigned URLs + `confirm` (and triggers `/generate` when assets exist). Imports inside the editor's left library upload straight to the current project.
 - **Edit & save**: `/editor/:projectId` loads the project's metadata and latest timeline from the backend (or an empty skeleton for new projects — never demo clips). Local edits and applied proposals auto-save with a 1.5s debounce as new timeline versions, or save immediately via the top-bar status / `Ctrl/⌘+S`.
 - **Confirm-first AI proposals (true token streaming)**: real-mode chat sends `dryRun: true` over SSE. The backend opens a native streaming request to OpenAI `/chat/completions` (`stream: true`) or Anthropic `/v1/messages` (`stream: true`), incrementally extracts just the natural-language `message` string from the model's JSON stream and emits `delta` events as tokens arrive (no fake post-inference slicing, no raw JSON ops leaked into chat). Once complete, it validates `operations` with dry-run and emits `result`; client disconnects cancel the upstream model request.
@@ -185,21 +227,29 @@ Without model keys the backend falls back to a deterministic heuristic `MockLLM`
 ```text
 web/src/
 ├── components/
+│   ├── base/             # BoardUI native components (Button / ButtonLink / SocialButton / Input / Badge ...)
+│   ├── auth/             # TurnstileWidget
 │   ├── ui/               # shadcn-style primitives (Button / Slider / Switch / Dialog ...)
 │   ├── assistant/        # assistant-ui Weave chat + proposal card (data part renderer)
-│   ├── editor/           # Left library, preview stage, inspector, export drawer, Brand Kit
+│   ├── editor/           # Left library, preview stage, inspector, export drawer (with light WebM export), Brand Kit
 │   └── timeline/         # Multi-track timeline (drag / trim / snap / playhead)
 ├── data/mockProject.ts   # Default VideoDSL, local samples and demo drafts
-├── pages/                # Home / Create / Editor / Login
-├── services/             # Axios service layer (api / asset / timeline / generate / auth)
+├── hooks/useLightPageTheme.ts  # light theme + 16px base font for landing / login
+├── pages/                # Landing / Login (unified auth) / Home (/app workspace) / Create / Editor
+├── services/             # Axios service layer (api / asset / timeline / generate / auth / authWorker)
 ├── stores/editorStore.ts # Zustand + Immer timeline state, undo stack, proposal lifecycle
+├── styles/boardui/       # BoardUI theme / typography (Tailwind v4 tokens)
 ├── types/                # VideoDSL, Clip, 13 EditingOperation type contracts
 ├── utils/
 │   ├── chatAdapter.ts    # assistant-ui ChatModelAdapter (Mock streaming + Real API)
 │   ├── aiMockPlan.ts     # zh/en intent parsing → native EditingOperation[]
 │   ├── timelineOps.ts    # Editing pure functions (trim/split/delete/compact/snap)
+│   ├── lightExport.ts    # Web demo Canvas + MediaRecorder light WebM export
 │   └── dslAdapter.ts     # Frontend ↔ backend DSL conversion
 └── locales/              # zh.json / en.json bilingual resources
+
+auth-worker/              # Cloudflare Worker + D1 unified auth microservice (see its README)
+server/                   # Go Gin API + FFmpeg render backend (AUTH_MODE=local|cloudflare)
 ```
 
 ### ✅ Tests & CI Gates
@@ -214,7 +264,14 @@ pnpm build
 pnpm run check:i18n
 ```
 
-Current frontend status: **12 test files, 69 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
+Current frontend status: **13 test files, 81 tests passing**; build with strict `tsc -b` type-checking and `check:i18n` pass.
+
+The auth microservice (`auth-worker/`) uses Node native strip-types tests (15 cases):
+
+```bash
+cd auth-worker
+node --experimental-strip-types --test src/*.test.ts
+```
 
 Backend gates and real FFmpeg end-to-end render checks (run under `server/`):
 
@@ -237,6 +294,11 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] Real `<video>` multi-source synchronized decoding in preview (streamed via `/api/assets/:id/stream`, aligned to playhead and `trimIn`/`speed`; optical-flow interpolation and cross-track transition blending still follow FFmpeg output)
 - [x] Real LLM 4-act outline on `/create`, `/generate` parameter passthrough with ASR captions/BGM, and editor generation progress tracking with auto-refresh
 - [x] Editor asset insights panel (one-click highlight insert and transcript captions), WebSocket export progress and sign-up tab
+- [x] **Landing page** (ai4picture-inspired visuals, BoardUI free components, bilingual) and light unified login page (Google-only open + one-click demo login + other entries kept disabled)
+- [x] **Cloudflare Worker + D1 unified auth microservice** (Google JWKS verification, Turnstile, Resend email OTP, D1 rate limiting, refresh rotation) and Go `AUTH_MODE=cloudflare` verification bridge
+- [x] **Web demo edition** (`VITE_WEB_DEMO`: basic demo features + Canvas light WebM export, ≤12s with watermark)
+- [ ] Desktop installer (Electron / Tauri packaging wired to the same unified auth)
+- [ ] Enable email OTP / Apple / WeChat sign-in (APIs ready; awaiting keys and frontend enablement)
 - [ ] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts
 - [ ] Custom filter/transition plugins and cloud template collaboration
 

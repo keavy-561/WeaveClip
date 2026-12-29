@@ -17,7 +17,7 @@ export function BrandLogo({ subtitle, className }: { subtitle?: string; classNam
       <BrandMark size={30} />
       <div className="leading-tight">
         <div className="text-[15px] font-bold tracking-wide text-weave-txt">
-          织影 <span className="font-semibold text-weave-txt2">WeaveClip</span>
+          织剪 <span className="font-semibold text-weave-txt2">WeaveClip</span>
         </div>
         {subtitle && <div className="mt-0.5 text-[10.5px] text-weave-txt3">{subtitle}</div>}
       </div>

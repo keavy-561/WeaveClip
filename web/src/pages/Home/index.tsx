@@ -6,7 +6,7 @@ import { TopNav } from '@/components/TopNav';
 import { MOCK_DRAFTS, MOCK_TEMPLATES, type DraftCardItem } from '@/data/mockProject';
 import { projectService } from '@/services/projectService';
 import type { Project } from '@/types/project';
-import { isRealApiMode } from '@/lib/utils';
+import { isRealApiMode, isWebDemoMode } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,7 @@ export function HomePage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'recent' | 'ai'>('all');
   const realMode = isRealApiMode();
+  const demoMode = isWebDemoMode();
   const [realProjects, setRealProjects] = useState<Project[]>([]);
   const [loadingDrafts, setLoadingDrafts] = useState(realMode);
   const [draftsError, setDraftsError] = useState<string | null>(null);
@@ -112,6 +113,18 @@ export function HomePage() {
   return (
     <div className="min-h-screen bg-weave-bg text-weave-txt" data-testid="home-page">
       <TopNav />
+
+      {demoMode && (
+        <div
+          className="border-b border-weave-ai/25 bg-weave-ai/10 px-6 py-2.5 text-xs leading-relaxed text-[#C7BFFF]"
+          data-testid="web-demo-banner"
+        >
+          <div className="mx-auto flex max-w-6xl items-start gap-2">
+            <Sparkles size={13} className="mt-0.5 shrink-0" />
+            <span>{t('home.webDemoBanner')}</span>
+          </div>
+        </div>
+      )}
 
       {/* Hero */}
       <section className="relative overflow-hidden border-b border-weave-line px-6 pb-10 pt-11">
@@ -341,7 +354,7 @@ export function HomePage() {
       </main>
 
       <footer className="border-t border-weave-line py-5 text-center text-xs text-weave-txt3">
-        WeaveClip · 织影 — AI Native Video Editing Workspace · React 18 + assistant-ui + Tailwind CSS v4
+        WeaveClip · 织剪 — AI Native Video Editing Workspace · React 18 + assistant-ui + Tailwind CSS v4
       </footer>
     </div>
   );

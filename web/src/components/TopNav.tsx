@@ -1,20 +1,35 @@
+import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Globe, Sparkles, LayoutGrid, Clapperboard, Wand2 } from 'lucide-react';
+import { Globe, Sparkles, LayoutGrid, Clapperboard, Wand2, LogOut } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { cn, isWebDemoMode } from '@/lib/utils';
+import { authService } from '@/services/authService';
+import { getStoredAuthUser, TOKEN_KEY } from '@/services/authWorker';
 
 export function TopNav() {
   const { t } = useAppTranslation();
   const { language, changeLanguage } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
+  const demoMode = isWebDemoMode();
+  const [user] = useState(() => getStoredAuthUser());
+  const displayName = user?.name || user?.email?.split('@')[0] || t('common.demoUser');
+
+  const handleLogout = async () => {
+    try {
+      await authService.logout();
+    } catch {
+      try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+    }
+    navigate('/login', { replace: true });
+  };
 
   const items = [
-    { to: '/', label: t('nav.home'), icon: LayoutGrid, match: (p: string) => p === '/' || p.startsWith('/projects') },
+    { to: '/app', label: t('nav.home'), icon: LayoutGrid, match: (p: string) => p === '/app' || p === '/projects' || p.startsWith('/projects/') },
     { to: '/create', label: t('nav.create'), icon: Wand2, match: (p: string) => p.startsWith('/create') },
     { to: '/editor/demo-tokyo', label: t('nav.editor'), icon: Clapperboard, match: (p: string) => p.startsWith('/editor') },
   ];
@@ -22,7 +37,7 @@ export function TopNav() {
   return (
     <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b border-weave-line bg-weave-bg/90 px-6 backdrop-blur-md">
       <div className="flex items-center gap-10">
-        <Link to="/" className="transition-opacity hover:opacity-85">
+        <Link to="/app" className="transition-opacity hover:opacity-85">
           <BrandLogo subtitle={t('common.brandTag')} />
         </Link>
         <nav className="flex items-center gap-1">
@@ -47,9 +62,9 @@ export function TopNav() {
       </div>
 
       <div className="flex items-center gap-3">
-        <Badge variant="teal" className="hidden sm:inline-flex">
+        <Badge variant={demoMode ? 'ai' : 'teal'} className="hidden sm:inline-flex">
           <Sparkles size={11} />
-          {t('common.mockBadge')}
+          {demoMode ? t('common.webDemoBadge') : t('common.mockBadge')}
         </Badge>
         <button
           type="button"
@@ -62,6 +77,22 @@ export function TopNav() {
         <Button variant="ai" size="sm" className="h-8 px-3.5" onClick={() => navigate('/create')}>
           {t('home.startCreate')}
         </Button>
+        <span className="hidden items-center gap-2 rounded-md border border-weave-line bg-weave-panel px-2.5 py-1 text-xs text-weave-txt2 md:inline-flex" data-testid="nav-user">
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-weave-ai/20 text-[10px] font-semibold text-weave-ai">
+            {displayName.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="max-w-[96px] truncate">{displayName}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          title={t('common.logout')}
+          aria-label={t('common.logout')}
+          data-testid="nav-logout"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-weave-line bg-weave-panel text-weave-txt2 transition-colors hover:border-weave-line2 hover:text-weave-txt cursor-pointer"
+        >
+          <LogOut size={14} />
+        </button>
       </div>
     </header>
   );

@@ -18,6 +18,14 @@ vi.mock('@/utils/mediaImport', () => ({
   probeVideoThumbnail: vi.fn().mockResolvedValue({ thumbnailUrl: 'data:image/jpeg;base64,mock', duration: 5, width: 640, height: 360 }),
 }));
 
+vi.mock('@/services/authWorker', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/authWorker')>();
+  return {
+    ...actual,
+    fetchAuthConfig: vi.fn().mockResolvedValue({ googleClientId: '', turnstileSiteKey: '', emailOtpEnabled: false }),
+  };
+});
+
 const renderWithRouter = (ui: React.ReactNode, initialEntry = '/login') =>
   renderOriginal(
     <I18nProvider>
@@ -36,33 +44,43 @@ describe('Real API mode end-to-end wiring (batch 2)', () => {
     vi.restoreAllMocks();
   });
 
-  it('LoginPage in real mode calls authService.login and stores the issued JWT', async () => {
+  it('LoginPage in remote auth mode only opens demo login and stores the issued JWT', async () => {
     vi.stubEnv('VITE_API_MODE', 'real');
-    const spy = vi.spyOn(authService, 'login').mockResolvedValue({
+    vi.stubEnv('VITE_AUTH_API_BASE', 'https://auth.weaveclip.test');
+    const spy = vi.spyOn(authService, 'loginAsDemo').mockResolvedValue({
       token: 'jwt-issued-by-server',
-      user: { id: '7', email: 'dev@weaveclip.app', createdAt: '', updatedAt: '' },
+      user: { id: '7', email: 'demo@weaveclip.dev', role: 'demo', createdAt: '', updatedAt: '' },
     });
 
-    renderWithRouter(<LoginPage />);
-    const inputs = screen.getAllByRole('textbox');
-    fireEvent.change(inputs[0], { target: { value: 'dev@weaveclip.app' } });
-    const pw = document.querySelector('input[type="password"]') as HTMLInputElement;
-    fireEvent.change(pw, { target: { value: 'secret-pass' } });
-    fireEvent.click(screen.getByRole('button', { name: /登录|Log in|Sign/i }));
+    renderWithRouter(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/app" element={<div>workspace-home</div>} />
+      </Routes>
+    );
 
-    await waitFor(() => expect(spy).toHaveBeenCalledWith('dev@weaveclip.app', 'secret-pass'));
+    // Google Client ID 未配置时 Google 按钮禁用；其他登录方式保留但禁用
+    const googleBtn = await screen.findByTestId('google-login-btn');
+    expect(googleBtn).toBeDisabled();
+    expect(screen.getByTestId('apple-login-btn')).toBeDisabled();
+    expect(screen.getByTestId('email-login-btn')).toBeDisabled();
+    expect(screen.getByTestId('wechat-login-btn')).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('demo-login-btn'));
+
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(undefined));
     await waitFor(() => expect(localStorage.getItem('weaveclip-token')).toBe('jwt-issued-by-server'));
+    expect(await screen.findByText('workspace-home')).toBeInTheDocument();
   });
 
-  it('LoginPage surfaces backend auth errors instead of writing a fake token', async () => {
+  it('LoginPage surfaces auth microservice errors instead of writing a fake token', async () => {
     vi.stubEnv('VITE_API_MODE', 'real');
-    vi.spyOn(authService, 'login').mockRejectedValue(new Error('invalid credentials'));
+    vi.stubEnv('VITE_AUTH_API_BASE', 'https://auth.weaveclip.test');
+    vi.spyOn(authService, 'loginAsDemo').mockRejectedValue(new Error('invalid credentials'));
 
     renderWithRouter(<LoginPage />);
-    const email = screen.getAllByRole('textbox')[0];
-    fireEvent.change(email, { target: { value: 'wrong@weaveclip.app' } });
-    fireEvent.change(document.querySelector('input[type="password"]') as HTMLInputElement, { target: { value: 'bad' } });
-    fireEvent.click(screen.getByRole('button', { name: /登录|Log in|Sign/i }));
+    const demoBtn = await screen.findByTestId('demo-login-btn');
+    fireEvent.click(demoBtn);
 
     await screen.findByTestId('login-error');
     expect(screen.getByTestId('login-error').textContent).toContain('invalid credentials');

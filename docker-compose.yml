@@ -63,6 +63,8 @@ services:
       DATABASE_SSLMODE: disable
       REDIS_ADDR: redis:6379
       JWT_SECRET: change_me_in_production
+      # local：开发用旧邮箱密码登录；cloudflare：只验签 Cloudflare Worker 签发的统一身份 JWT（prod 强制）
+      AUTH_MODE: ${AUTH_MODE:-local}
       MOCK_STORAGE_DIR: /data/mock-storage
       STORAGE_PROVIDER: minio
       STORAGE_ENDPOINT: minio:9000
@@ -136,6 +138,11 @@ services:
     build:
       context: .
       dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_API_MODE: ${VITE_API_MODE:-real}
+        VITE_API_BASE_URL: /api
+        VITE_AUTH_API_BASE: ${VITE_AUTH_API_BASE:-}
+        VITE_WEB_DEMO: ${VITE_WEB_DEMO:-false}
     container_name: weaveclip-web
     depends_on:
       - server

@@ -1,10 +1,28 @@
 import api from './api';
-import { isRealApiMode } from '@/lib/utils';
+import { isRealApiMode, isRemoteAuthEnabled } from '@/lib/utils';
+import {
+  clearSession,
+  fetchMeRemote,
+  getStoredRefreshToken,
+  loginAsDemoRemote,
+  loginWithGoogleRemote,
+  logoutRemote,
+  refreshRemoteSession,
+  requestEmailOtpRemote,
+  saveSession,
+  TOKEN_KEY,
+  verifyEmailOtpRemote,
+  type AuthSession,
+  type AuthUser,
+} from './authWorker';
 
 export interface User {
   id: string;
   email: string;
   name?: string;
+  avatar?: string | null;
+  role?: string;
+  provider?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -15,7 +33,30 @@ export interface AuthResponse {
 }
 
 const isMockMode = () => !isRealApiMode();
-const normalizeUser = (u: User): User => ({ ...u, id: String(u.id) });
+
+const normalizeUser = (u: User): User => ({
+  ...u,
+  id: String(u.id),
+  createdAt: String(u.createdAt ?? ''),
+  updatedAt: String(u.updatedAt ?? ''),
+});
+
+const fromRemoteUser = (u: AuthUser): User =>
+  normalizeUser({
+    id: String(u.id),
+    email: u.email,
+    name: u.name,
+    avatar: u.avatar ?? null,
+    role: u.role,
+    provider: u.provider,
+    createdAt: String(u.createdAt ?? ''),
+    updatedAt: String(u.updatedAt ?? ''),
+  });
+
+const sessionToResponse = (s: AuthSession): AuthResponse => ({
+  token: s.token,
+  user: fromRemoteUser(s.user),
+});
 
 export const mockAccount = {
   email: 'demo@weaveclip.dev',
@@ -48,6 +89,7 @@ function saveMockAccounts(list: MockAccountRecord[]): void {
 }
 
 export const authService = {
+  /** 旧的邮箱密码注册（仅本地 mock 模式保留；真实环境账号统一由认证微服务管理） */
   async register(email: string, password: string, name?: string): Promise<User> {
     if (isMockMode()) {
       await delay(300);
@@ -67,6 +109,7 @@ export const authService = {
     return normalizeUser(data.user);
   },
 
+  /** 旧的邮箱密码登录（仅本地 mock / AUTH_MODE=local 开发时保留） */
   async login(email: string, password: string): Promise<AuthResponse> {
     if (isMockMode()) {
       await delay(300);
@@ -83,17 +126,64 @@ export const authService = {
     return { token: data.token, user: normalizeUser(data.user) };
   },
 
-  /** GET /auth/me —— 校验 token 有效性并返回当前用户（工单 WO2-07） */
+  /**
+   * Google 统一登录（官网 + 软件本体共用）：把 GIS 返回的 ID Token credential 交给
+   * Cloudflare 认证微服务校验并换取 access/refresh token。
+   */
+  async loginWithGoogle(credential: string, turnstileToken?: string): Promise<AuthResponse> {
+    if (!isRemoteAuthEnabled()) {
+      return this.login(mockAccount.email, mockAccount.password);
+    }
+    const session = await loginWithGoogleRemote(credential, turnstileToken);
+    saveSession(session);
+    return sessionToResponse(session);
+  },
+
+  /** 演示账号一键登录（网页演示版默认入口，同样由认证微服务签发 JWT，role=demo） */
+  async loginAsDemo(turnstileToken?: string): Promise<AuthResponse> {
+    if (!isRemoteAuthEnabled()) {
+      return this.login(mockAccount.email, mockAccount.password);
+    }
+    const session = await loginAsDemoRemote(turnstileToken);
+    saveSession(session);
+    return sessionToResponse(session);
+  },
+
+  /** 发送邮箱验证码（Resend）。当前登录页按钮保持关闭，接口已就绪，配置 ENABLE_EMAIL_OTP=true 即可启用。 */
+  async requestEmailOtp(email: string, turnstileToken?: string): Promise<{ ok: boolean; expiresIn: number }> {
+    return requestEmailOtpRemote(email, turnstileToken);
+  },
+
+  /** 校验邮箱验证码并登录。 */
+  async verifyEmailOtp(email: string, code: string, turnstileToken?: string): Promise<AuthResponse> {
+    const session = await verifyEmailOtpRemote(email, code, turnstileToken);
+    saveSession(session);
+    return sessionToResponse(session);
+  },
+
+  /** GET /auth/me —— 校验 token 有效性并返回当前用户；远程模式过期时自动用 refresh token 续期一次 */
   async me(): Promise<User> {
-    if (isMockMode()) {
+    if (!isRemoteAuthEnabled()) {
       await delay(150);
       return mockAccount.user;
     }
-    // 兼容两种返回结构：直接返回用户对象，或包裹在 { user } 中（与 login 响应一致）
-    const { data } = await api.get<{ user?: User } | User>('/auth/me');
-    if ('user' in data && data.user) {
-      return normalizeUser(data.user);
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) throw new Error('未登录');
+    try {
+      const { user } = await fetchMeRemote(token);
+      return fromRemoteUser(user);
+    } catch (err) {
+      const refreshed = await refreshRemoteSession();
+      if (!refreshed) throw err;
+      return fromRemoteUser(refreshed.user);
     }
-    return normalizeUser(data as User);
+  },
+
+  /** 退出登录：撤销认证微服务上的刷新令牌并清理本地会话 */
+  async logout(): Promise<void> {
+    if (isRemoteAuthEnabled()) {
+      await logoutRemote(getStoredRefreshToken());
+    }
+    clearSession();
   },
 };

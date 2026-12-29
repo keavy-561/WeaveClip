@@ -6,7 +6,15 @@ import { renderService } from '@/services/generateService';
 import { watchRenderProgress } from '@/services/renderProgress';
 import { saveEditorTimeline } from '@/services/realWorkflow';
 import { resolveExportDimensions } from '@/utils/renderExport';
-import { isRealApiMode } from '@/lib/utils';
+import { isRealApiMode, isWebDemoMode } from '@/lib/utils';
+import { MOCK_ASSETS, getAssetThumb } from '@/data/mockProject';
+import {
+  LIGHT_EXPORT_MAX_DURATION,
+  exportTimelineLight,
+  isLightExportSupported,
+  resolveLightDimensions,
+  type LightExportResult,
+} from '@/utils/lightExport';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -29,9 +37,13 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const [downloadPath, setDownloadPath] = useState<string | null>(null);
   const [savingFirst, setSavingFirst] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lightResult, setLightResult] = useState<LightExportResult | null>(null);
+  const demoMode = isWebDemoMode();
+  const lightAbortRef = useRef<{ aborted: boolean } | null>(null);
 
   useEffect(() => {
     if (!open) {
+      if (lightAbortRef.current) lightAbortRef.current.aborted = true;
       setProgress(0);
       setState('idle');
       setDownloadUrl(null);
@@ -39,11 +51,18 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       setDownloadPath(null);
       setSavingFirst(false);
       setErrorMsg(null);
+      setLightResult(null);
     }
   }, [open]);
 
+  // 网页演示版仅提供 Canvas + MediaRecorder 的轻量 WebM 导出
+  useEffect(() => {
+    if (open && demoMode) setFormat('webm');
+  }, [open, demoMode]);
+
   useEffect(() => {
     if (state !== 'running') return;
+    if (demoMode) return; // 轻量导出由 handleStartLight 单独驱动
     if (isRealApiMode()) {
       let stopWatch: (() => void) | undefined;
       let cancelled = false;
@@ -113,7 +132,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       });
     }, 110);
     return () => clearInterval(timer);
-  }, [state, format, resolution, fps, quality, projectId, t]);
+  }, [state, format, resolution, fps, quality, projectId, t, demoMode]);
 
   if (!open) return null;
 
@@ -125,7 +144,54 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
     link.click();
   };
 
+  const handleStartLight = async () => {
+    if (!isLightExportSupported()) {
+      setErrorMsg(t('editor.export.lightUnsupported'));
+      setState('error');
+      return;
+    }
+    setProgress(0);
+    setErrorMsg(null);
+    setDownloadUrl(null);
+    setLightResult(null);
+    setState('running');
+    const abort = { aborted: false };
+    lightAbortRef.current = abort;
+    try {
+      const res = await exportTimelineLight(dslRef.current, {
+        resolveThumb: (assetId) => getAssetThumb(MOCK_ASSETS, assetId),
+        resolution,
+        fps: Math.min(fps, 30),
+        maxDuration: LIGHT_EXPORT_MAX_DURATION,
+        watermark: t('editor.export.lightWatermark'),
+        onProgress: (p) => setProgress(p),
+        signal: abort,
+      });
+      if (abort.aborted) return;
+      setLightResult(res);
+      setDownloadUrl(res.url);
+      setProgress(100);
+      setState('done');
+    } catch (err) {
+      if (err instanceof Error && err.message === 'LIGHT_EXPORT_ABORTED') {
+        setState('idle');
+        return;
+      }
+      setErrorMsg(t('editor.export.lightFailed'));
+      setState('error');
+    }
+  };
+
   const handleDownload = () => {
+    if (demoMode && lightResult) {
+      const link = document.createElement('a');
+      link.href = lightResult.url;
+      link.download = `WeaveClip-web-demo-${projectId}.webm`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
     // 新后端返回同源代理下载路径：走携带 JWT 的 axios Blob 下载，避免内网 MinIO 地址不可达或鉴权丢失
     if (isRealApiMode() && downloadPath && renderId) {
       renderService
@@ -193,17 +259,23 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
                 <button
                   key={f}
                   type="button"
+                  disabled={demoMode && f !== 'webm'}
                   onClick={() => setFormat(f)}
                   className={cn(
-                    'rounded-lg border py-2 font-mono text-xs uppercase cursor-pointer',
-                    format === f ? 'border-weave-teal bg-weave-teal/10 text-weave-teal' : 'border-weave-line bg-weave-elev text-weave-txt2'
+                    'rounded-lg border py-2 font-mono text-xs uppercase',
+                    format === f ? 'border-weave-teal bg-weave-teal/10 text-weave-teal cursor-pointer' : 'border-weave-line bg-weave-elev text-weave-txt2',
+                    demoMode && f !== 'webm' ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
                   )}
                 >
                   {f}
                 </button>
               ))}
             </div>
-            {isRealApiMode() && <p className="mt-1.5 text-[10.5px] text-weave-txt3">{t('editor.export.formatHint')}</p>}
+            {demoMode ? (
+              <p className="mt-1.5 text-[10.5px] text-weave-txt3">{t('editor.export.lightFormatHint')}</p>
+            ) : (
+              isRealApiMode() && <p className="mt-1.5 text-[10.5px] text-weave-txt3">{t('editor.export.formatHint')}</p>
+            )}
           </div>
 
           <div>
@@ -241,7 +313,15 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
 
           <div className="flex items-center justify-between rounded-xl border border-weave-line bg-weave-elev px-3.5 py-3 text-xs">
             <span className="text-weave-txt3">{t('editor.export.summary')}</span>
-            <span className="font-mono font-semibold text-weave-txt">~ {(dsl.duration * (resolution === '2160p' ? 3.2 : resolution === '1080p' ? 1.4 : 0.7) * (quality === 'high' ? 1.3 : 1)).toFixed(1)} MB</span>
+            <span className="font-mono font-semibold text-weave-txt" data-testid="export-summary-size">
+              {demoMode
+                ? `~ ${(() => {
+                    const dims = resolveLightDimensions(dsl.width, dsl.height, resolution);
+                    const dur = Math.min(dsl.duration, LIGHT_EXPORT_MAX_DURATION);
+                    return ((3.5 * dur) / 8 * (dims.height / 720)).toFixed(1);
+                  })()} MB · ≤${LIGHT_EXPORT_MAX_DURATION}s`
+                : `~ ${(dsl.duration * (resolution === '2160p' ? 3.2 : resolution === '1080p' ? 1.4 : 0.7) * (quality === 'high' ? 1.3 : 1)).toFixed(1)} MB`}
+            </span>
           </div>
 
           {state !== 'idle' && (
@@ -249,7 +329,15 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
               <div className="flex items-center justify-between text-xs">
                 <span className={cn('flex items-center gap-1.5', state === 'error' ? 'text-red-300' : 'text-weave-teal')}>
                   {state === 'error' ? <AlertCircle size={14} /> : state === 'done' ? <CheckCircle2 size={14} /> : <Loader2 size={14} className="animate-spin" />}
-                  {state === 'error' ? errorMsg || t('editor.export.failed') : state === 'done' ? t('editor.export.done') : savingFirst ? t('editor.export.savingTimeline') : t('editor.export.exporting')}
+                  {state === 'error'
+                    ? errorMsg || t('editor.export.failed')
+                    : state === 'done'
+                      ? t('editor.export.done')
+                      : savingFirst
+                        ? t('editor.export.savingTimeline')
+                        : demoMode
+                          ? t('editor.export.lightRendering')
+                          : t('editor.export.exporting')}
                 </span>
   {state !== 'error' && !savingFirst && <span className="font-mono font-semibold text-weave-txt">{progress}%</span>}
               </div>
@@ -261,6 +349,11 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
             </div>
           )}
 
+          {demoMode && (
+            <div className="rounded-xl border border-weave-ai/30 bg-weave-ai/10 px-3.5 py-3 text-[11px] leading-relaxed text-weave-txt2" data-testid="light-export-notice">
+              {t('editor.export.lightNotice')}
+            </div>
+          )}
           <p className="text-[11px] leading-relaxed text-weave-txt3">{isRealApiMode() ? `${t('editor.export.realNotice')}${state === 'running' ? ` · ${t('editor.export.wsMode')}` : ''}` : t('editor.export.mockNotice')}</p>
         </div>
 
@@ -268,12 +361,21 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           {state === 'done' ? (
             <Button variant="default" className="w-full h-10" onClick={handleDownload} data-testid="export-download-btn">
               <Download size={15} />
-              {downloadUrl || downloadPath ? t('editor.export.downloadVideo') : t('editor.export.download')}
+              {demoMode ? t('editor.export.lightDownload') : downloadUrl || downloadPath ? t('editor.export.downloadVideo') : t('editor.export.download')}
             </Button>
           ) : (
-            <Button variant="default" className="w-full h-10 text-sm" disabled={state === 'running'} onClick={() => setState('running')}>
+            <Button
+              variant="default"
+              className="w-full h-10 text-sm"
+              disabled={state === 'running'}
+              data-testid="export-start-btn"
+              onClick={() => {
+                if (demoMode) void handleStartLight();
+                else setState('running');
+              }}
+            >
               {state === 'running' ? <Loader2 size={15} className="animate-spin" /> : <Film size={15} />}
-              {state === 'running' ? t('editor.export.exporting') : t('editor.export.start')}
+              {state === 'running' ? t('editor.export.exporting') : demoMode ? t('editor.export.lightStart') : t('editor.export.start')}
             </Button>
           )}
         </div>
