@@ -39,3 +39,11 @@ server/.mock-storage/
 # Cloudflare Workers local state & secrets
 auth-worker/.dev.vars
 auth-worker/.wrangler/
+
+# Tauri desktop
+
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/*
+!desktop/src-tauri/binaries/README.md
+desktop/src-tauri/resources/web-dist/
+desktop/src-tauri/gen/

@@ -8,7 +8,8 @@
     "mockBadge": "Demo data · Ready to explore",
     "webDemoBadge": "Web demo",
     "logout": "Sign out",
-    "demoUser": "Demo user"
+    "demoUser": "Demo user",
+    "loading": "Loading…"
   },
   "nav": {
     "home": "Drafts",
@@ -619,5 +620,18 @@
         }
       ]
     }
+  },
+  "aiSettings": {
+    "title": "AI Model Settings",
+    "desc": "Bring your own API key. Chat editing and agent tool calls will use this model. The key stays on this device and is never sent to our servers.",
+    "apiKey": "API Key",
+    "baseUrl": "Base URL (optional)",
+    "model": "Model name",
+    "savedKey": "Saved",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved. Takes effect immediately",
+    "loadError": "Failed to load settings",
+    "saveError": "Failed to save. Check that the backend is running"
   }
 }

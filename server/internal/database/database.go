@@ -133,6 +133,15 @@ func IsMockMode() bool {
 	return isMockMode()
 }
 
+// IsSQLite reports whether db is the single-machine SQLite connection (desktop mode).
+// 单机模式没有 Redis，渲染进度需要像 mock 模式一样由本进程 Hub 直推。
+func IsSQLite(db *gorm.DB) bool {
+	if db == nil || db.Dialector == nil {
+		return false
+	}
+	return db.Dialector.Name() == "sqlite"
+}
+
 // MockProjects constructs mock project data for fallback.
 func MockProjects() []model.Project {
 	now := time.Now()

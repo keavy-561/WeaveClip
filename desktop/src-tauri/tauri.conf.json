@@ -1,0 +1,47 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WeaveClip",
+  "version": "0.1.0",
+  "identifier": "dev.weaveclip.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm -C ../web dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "pnpm -C ../web build && node scripts/stage-frontend.mjs",
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "security": {
+      "csp": "default-src 'self' http://127.0.0.1:* http://localhost:* https://accounts.google.com https://*.gstatic.com; img-src 'self' data: blob: http://127.0.0.1:* https:; media-src 'self' blob: http://127.0.0.1:*; connect-src 'self' http://127.0.0.1:* http://localhost:* https://*.workers.dev https://*.weaveclip.dev https://api.openai.com https://api.anthropic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "dmg",
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "resources/ffmpeg/*",
+      "resources/ffprobe/*",
+      "resources/web-dist/*"
+    ],
+    "externalBin": [
+      "binaries/weaveclip-server"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  }
+}

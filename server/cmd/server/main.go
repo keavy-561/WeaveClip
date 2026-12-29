@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -259,8 +260,8 @@ func main() {
 	}
 	var renderNotifier ws.RenderNotifier
 	var renderNotifyFinal ws.RenderNotifier
-	if database.IsMockMode() {
-		// mock 内联执行：Hub 本进程直推（终态用阻塞投递，工单 WO8-15）
+	if database.IsMockMode() || database.IsSQLite(db) {
+		// mock / 桌面单机模式内联执行：Hub 本进程直推（终态用阻塞投递，工单 WO8-15）
 		renderNotifier = hub.Broadcast
 		renderNotifyFinal = func(id string, payload any) {
 			hub.BroadcastBlocking(id, payload, 5*time.Second)
@@ -333,7 +334,7 @@ func main() {
 				aiRoutes.POST("/outline", aiHandler.Outline)
 			}
 			projects.POST("/:id/chat", chatHandler.Chat)
-			settings := auth.Group("/settings")
+			settings := api.Group("/settings", middleware.Auth())
 			{
 				settings.GET("/ai", aiSettingsHandler.Get)
 				settings.PUT("/ai", aiSettingsHandler.Save)
@@ -352,6 +353,13 @@ func main() {
 
 	// WebSocket 渲染进度（D2 裁定路径）
 	r.GET("/ws/render/:renderId", middleware.WSQueryAuth(), wsHandler.Render)
+
+	// 桌面端：Go 进程直接托管打包好的官网 + 编辑器（STATIC_DIR，默认 ../web/dist 或 ./static），
+	// 这样登录 / Google 授权的 origin 是 http://127.0.0.1:<port>，可加入 Google 授权来源与 Worker CORS。
+	if staticDir := resolveStaticDir(os.Getenv("STATIC_DIR")); staticDir != "" {
+		serveSPA(r, staticDir)
+		slog.Info("serving frontend from", "dir", staticDir)
+	}
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
 	slog.Info("server starting", "addr", addr, "env", env, "mode", cfg.Server.Mode)
@@ -375,4 +383,39 @@ func main() {
 		slog.Error("server shutdown error", "error", err)
 	}
 	slog.Info("server exited")
+}
+
+// resolveStaticDir 返回可用的前端静态目录；不存在返回空串（纯 API 模式）。
+func resolveStaticDir(env string) string {
+	candidates := []string{}
+	if strings.TrimSpace(env) != "" {
+		candidates = append(candidates, env)
+	}
+	candidates = append(candidates, "static", "../web/dist", "./web/dist")
+	for _, dir := range candidates {
+		if st, err := os.Stat(filepath.Join(dir, "index.html")); err == nil && !st.IsDir() {
+			return dir
+		}
+	}
+	return ""
+}
+
+// serveSPA 托管单页应用：/api、/ws 之外的非资源路径回退到 index.html。
+func serveSPA(r *gin.Engine, dir string) {
+	fileServer := http.FileServer(http.Dir(dir))
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/ws/") {
+			c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "route not found"})
+			return
+		}
+		if p != "/" {
+			if _, err := os.Stat(filepath.Join(dir, filepath.Clean(p))); err == nil {
+				fileServer.ServeHTTP(c.Writer, c.Request)
+				return
+			}
+		}
+		c.Header("Cache-Control", "no-cache")
+		http.ServeFile(c.Writer, c.Request, filepath.Join(dir, "index.html"))
+	})
 }

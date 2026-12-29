@@ -8,7 +8,8 @@
     "mockBadge": "演示数据 · 可直接体验",
     "webDemoBadge": "网页演示版",
     "logout": "退出登录",
-    "demoUser": "演示用户"
+    "demoUser": "演示用户",
+    "loading": "加载中…"
   },
   "nav": {
     "home": "草稿箱",
@@ -619,5 +620,18 @@
         }
       ]
     }
+  },
+  "aiSettings": {
+    "title": "AI 模型设置",
+    "desc": "填写你自己的 API Key，对话剪辑与 Agent 工具调用将使用该模型。Key 仅保存在本机，不会上传到我们的服务器。",
+    "apiKey": "API Key",
+    "baseUrl": "接口地址（可选）",
+    "model": "模型名称",
+    "savedKey": "已保存",
+    "save": "保存",
+    "saving": "保存中…",
+    "saved": "已保存，立即生效",
+    "loadError": "读取设置失败",
+    "saveError": "保存失败，请检查后端是否运行"
   }
 }

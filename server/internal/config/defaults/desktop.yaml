@@ -1,0 +1,40 @@
+# 桌面端（Tauri sidecar）默认配置：随二进制嵌入，不依赖工作目录。
+# 运行时由 src-tauri/src/lib.rs 注入环境变量覆盖端口 / SQLite 路径 / 存储目录 / 公钥。
+server:
+  port: 3719
+  mode: release
+  request_timeout_sec: 120
+
+database:
+  driver: sqlite
+  sqlite_path: "./data/weaveclip.db"
+
+redis:
+  addr: ""
+  db: 0
+  password: ""
+
+storage:
+  provider: local
+  endpoint: ""
+  access_key: ""
+  secret_key: ""
+  bucket: weaveclip
+  region: ""
+
+jwt:
+  # 桌面端不签发 token，只校验 Cloudflare 认证微服务的 ES256 token；此占位仅满足启动检查
+  secret: "desktop-verify-only-no-local-signing"
+  expiry: 72h
+
+ai:
+  openai_api_key: ""
+  anthropic_api_key: ""
+
+ffmpeg:
+  binary_path: ffmpeg
+  ffprobe_path: ffprobe
+
+cors:
+  allowed_origins:
+    - http://127.0.0.1:3719

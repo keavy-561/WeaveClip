@@ -1,6 +1,7 @@
 package config
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"regexp"
@@ -75,12 +76,21 @@ type Config struct {
 	} `yaml:"cors"`
 }
 
-// Load 读取指定环境的配置文件（dev/prod）
+//go:embed defaults/desktop.yaml
+var desktopDefaultsYAML []byte
+
+// Load 读取指定环境的配置文件（dev/prod/desktop）。
+// desktop 环境在找不到外部文件时回退到嵌入的 defaults/desktop.yaml，
+// 因为 sidecar 的工作目录取决于安装位置，不能依赖相对路径。
 func Load(env string) (*Config, error) {
 	path := fmt.Sprintf("config/%s.yaml", env)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read config %s: %w", path, err)
+		if strings.EqualFold(env, "desktop") {
+			data = desktopDefaultsYAML
+		} else {
+			return nil, fmt.Errorf("read config %s: %w", path, err)
+		}
 	}
 
 	// ${VAR} 占位符展开（B04）：prod.yaml 的占位符由环境变量注入

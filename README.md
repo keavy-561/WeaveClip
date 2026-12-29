@@ -25,7 +25,7 @@
 
 WeaveClip（织剪）是一个 **AI Native 视频剪辑工作台**：官网首页 + 登录后网页演示版 + 专业五区编辑器 + Go 剪辑渲染后端 + Cloudflare 统一身份认证微服务。编辑器的对标对象是剪映专业版，但灵魂不同：**AI 不做黑盒替剪，而是你的剪辑副驾**。每次对话生成的都是一份**可预览、可应用、可撤销的“剪辑修改单”**——你确认之后，它才落到正式时间线上。
 
-> **产品形态现状**：官网（`/`）与登录页（`/login`）已上线，登录后的网页端为**演示版**（`/app`，基础演示功能 + 轻量 WebM 导出）；完整上传、真实大模型 / Whisper 与 FFmpeg 成片由 Go 后端 / 自托管部署提供；**桌面端安装包（Electron / Tauri 打包）尚未开发，列在 Roadmap 中**。
+> **产品形态现状**：官网（`/`）与登录页（`/login`）已上线，登录后的网页端为**演示版**（`/app`，基础演示功能 + 轻量 WebM 导出）；完整上传、真实大模型 / Whisper 与 FFmpeg 成片由 Go 后端 / 自托管部署提供；**桌面端已提供 Tauri 2 外壳（`desktop/`，Go 后端作为 sidecar 随包安装到本机），安装包需在有 Rust 工具链的机器上构建，见 [`desktop/README.md`](./desktop/README.md)**。
 
 > 以下截图全部来自真实前端运行画面，非纯静态设计稿。
 
@@ -110,7 +110,7 @@ flowchart LR
 | **统一身份认证微服务 `auth-worker/`** | Cloudflare Worker + D1，零运行时依赖（Web Crypto 实现 JWT；生产推荐 `JWT_PRIVATE_KEY` 的 ES256 非对称签名，`GET /v1/auth/keys` 下发公钥，本地开发可回退 HS256）。Google ID Token 经 JWKS RS256 校验（`aud` / `iss` / `exp` / `nbf` / `email_verified`）；access 1h + refresh 30d（D1 落库、每次轮换、复用已撤销 token 吊销该用户全部会话）；Turnstile siteverify；Resend 6 位邮箱验证码（哈希含 pepper、10 分钟、5 次失败锁定、60s 冷却，默认关闭）；D1 原子计数 IP / 邮箱限流；CORS 白名单与 16KB 请求体限制。详见 [`auth-worker/README.md`](./auth-worker/README.md) |
 | **Go 后端验签桥接** | `AUTH_MODE=cloudflare` 时不再注册本地邮箱密码接口，`Auth()` / `WSQueryAuth()` 校验微服务 JWT（ES256 公钥 `CF_AUTH_PUBLIC_KEY_PEM` / JWKS `CF_AUTH_JWKS_URL`，桌面端禁止 HS256 回退；`iss=weaveclip-auth`、`aud=weaveclip`、必须含 `exp`），按 `cf_sub` 查找本地用户，不存在时按邮箱关联已有账号或新建（`role` 仅接受 `demo` / `user`），再映射为本地 `user_id`；`APP_ENV=prod` 强制要求 `AUTH_MODE=cloudflare`。本地开发保持 `AUTH_MODE=local` 兼容旧登录 |
 | **网页演示版 `VITE_WEB_DEMO=true`** | 官网登录后进入 `/app`：保留草稿箱、时间线编辑、预览、AI 对话演示与**轻量导出**（`utils/lightExport.ts`：Canvas 逐帧绘制 + MediaRecorder 录制 WebM，最长前 12 秒、带“WeaveClip 网页演示版”水印、不含音轨），顶部显示演示版提示条；真实素材上传、LLM / Whisper 与 FFmpeg 多封装渲染仍需 Go 后端 / 桌面端 |
-| **桌面端** | 规划中（Electron / Tauri 方案），当前仓库尚未包含桌面安装包；网页端业务逻辑与统一身份认证已按客户端也可复用的方式拆分 |
+| **桌面端** | **Tauri 2 外壳已就位**（`desktop/`）：窗口加载 `http://127.0.0.1:<port>`，Go 后端以 sidecar 单机模式运行（SQLite + 本地磁盘 + 进程内队列），随包分发 FFmpeg；安装包需本地 `pnpm tauri build` 生成并上传到 GitHub Releases |
 
 部署密钥与步骤见 [`auth-worker/README.md`](./auth-worker/README.md)，需要准备的配置：
 
@@ -171,6 +171,8 @@ VITE_WEB_DEMO=true" > .env.local && pnpm dev
 cd server && APP_ENV=desktop go run ./cmd/server
 # 桌面端通过 sidecar 方式启动同一二进制，详见 desktop/README.md
 ```
+
+在应用内配置模型：真实后端模式下，顶栏齿轮 →「AI 模型设置」（`web/src/components/AISettingsDialog.tsx`）填写 Provider / API Key / Base URL / 模型名，保存后对话剪辑与 Agent 工具调用立即使用该模型；Key 仅发往本机 Go 服务，不写浏览器存储。
 
 ### 🚀 快速开始
 
@@ -331,7 +333,8 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] **官网首页 Landing**（仿 ai4picture 视觉、BoardUI 免费组件、中英双语）、浅色统一登录页（Google 仅开放 + 演示账号一键登录 + 其他入口保留禁用）
 - [x] **Cloudflare Worker + D1 统一身份认证微服务**（Google JWKS 验签、Turnstile、Resend 邮箱验证码、D1 限流、refresh 轮换）与 Go 后端 `AUTH_MODE=cloudflare` 验签桥接
 - [x] **网页演示版**（`VITE_WEB_DEMO`：基础演示功能 + Canvas 轻量 WebM 导出，≤12s 带水印）
-- [ ] 桌面端安装包（Electron / Tauri 打包，接入同一套统一认证）
+- [x] 桌面端：Tauri 2 外壳 + Go sidecar + FFmpeg 随包（`desktop/`）
+- [ ] 桌面安装包 CI 自动构建与代码签名（当前 GitHub App 令牌无 `workflow` 权限，需本地或自建 runner 构建）
 - [ ] 开放邮箱验证码 / Apple / 微信登录（接口已就绪，待配置密钥与前端启用）
 - [ ] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪
 - [ ] 自定义滤镜/转场插件与云端模板协作

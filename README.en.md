@@ -25,7 +25,7 @@
 
 **WeaveClip** is an **AI-native video editing workspace**: official website + post-login web demo + five-zone pro editor + Go editing/render backend + a Cloudflare unified auth microservice. The editor benchmarks CapCut Pro (Jianying), but the soul is different: **AI is not a black-box auto-editor — it is your editing co-pilot**. Every conversation produces an **Edit Proposal** that you can **preview, apply and undo**; nothing lands on the real timeline until you confirm it.
 
-> **Product form today**: the landing page (`/`) and login page (`/login`) are live; after login the web app is a **demo edition** (`/app`: basic demo features + light WebM export). Full uploads, real LLMs / Whisper and FFmpeg rendering come from the Go backend / self-hosted deployment. **A desktop installer (Electron / Tauri packaging) is not implemented yet and is tracked in the Roadmap.**
+> **Product form today**: the landing page (`/`) and login page (`/login`) are live; after login the web app is a **demo edition** (`/app`: basic demo features + light WebM export). Full uploads, real LLMs / Whisper and FFmpeg rendering come from the Go backend / self-hosted deployment. **A Tauri 2 desktop shell now lives in `desktop/` (the Go backend ships as a local sidecar); installers must be built on a machine with a Rust toolchain — see [`desktop/README.md`](./desktop/README.md).**
 
 > All screenshots below come from the real running frontend, not static mock-ups.
 
@@ -110,7 +110,7 @@ flowchart LR
 | **Auth microservice `auth-worker/`** | Cloudflare Worker + D1, zero runtime dependencies (ES256 (recommended) / HS256 dev fallback JWT via Web Crypto). Google ID tokens verified via JWKS RS256 (`aud` / `iss` / `exp` / `nbf` / `email_verified`); access 1h + refresh 30d (stored in D1, rotated on every refresh, reuse of a revoked token nukes all sessions of that user); Turnstile siteverify; Resend 6-digit email OTP (peppered hash, 10 min TTL, lock after 5 failures, 60s cooldown, disabled by default); D1 atomic IP/email rate limiting; CORS allow-list and 16KB body cap. See [`auth-worker/README.md`](./auth-worker/README.md) |
 | **Go backend verification bridge** | With `AUTH_MODE=cloudflare`, local email/password endpoints are not registered; `Auth()` / `WSQueryAuth()` verify the microservice JWT (HS256, `iss=weaveclip-auth`, `aud=weaveclip`, `exp` required), look up the local user by `cf_sub`, link by email or create a new one (`role` accepts only `demo` / `user`), then map to the local `user_id`. `APP_ENV=prod` requires `AUTH_MODE=cloudflare`. Local dev keeps `AUTH_MODE=local` for the legacy flow |
 | **Web demo `VITE_WEB_DEMO=true`** | After signing in from the landing page, `/app` keeps drafts, timeline editing, preview, AI chat demo and **light export** (`utils/lightExport.ts`: Canvas frame drawing + MediaRecorder WebM, first 12 seconds max, “WeaveClip Web Demo” watermark, no audio track). A demo banner is shown on top. Real uploads, LLM / Whisper and multi-container FFmpeg rendering still require the Go backend / desktop app |
-| **Desktop app** | Planned (Electron / Tauri); no desktop installer ships in this repo yet. Web business logic and unified auth are already structured for reuse by a desktop shell |
+| **Desktop app** | **Tauri 2 shell is in place** (`desktop/`): the window loads `http://127.0.0.1:<port>`; the Go backend runs as a single-machine sidecar (SQLite + local disk + in-process queue) and FFmpeg is bundled. Installers are produced locally with `pnpm tauri build` and uploaded to GitHub Releases |
 
 Deployment secrets and steps live in [`auth-worker/README.md`](./auth-worker/README.md). Required configuration:
 
@@ -149,6 +149,7 @@ VITE_WEB_DEMO=true" > .env.local && pnpm dev
 | Context engineering | `context.go` | Normalises tool-call/result pairs, truncates oversized tool outputs (keep head & tail), and compacts history into a handoff summary when the estimated token count exceeds the budget |
 | Providers | `openai.go` / `anthropic.go` | Streaming tool calling (OpenAI `delta.tool_calls` aggregated by index; Anthropic `tool_use` + `input_json_delta`, `tool_result` merged into user messages) |
 | BYOK | `byok.go` | User-supplied model providers (`AI_PROVIDER` + `OPENAI_*` / `ANTHROPIC_*`, any OpenAI-compatible `base_url`); keys never leave the machine |
+| BYOK UI | `web/src/components/AISettingsDialog.tsx` | Gear icon in the top nav (real-backend mode only): provider / API key / base URL / model, saved to the local Go service via `PUT /api/settings/ai`; the key never touches browser storage |
 | Editing tools | `service/chat_harness.go` | `timeline_get`, `assets_list`, `timeline_apply_operations` (reuses `ai.ApplyOperations` + full validation; invalid operations are rejected with a reason) |
 
 **Where the code comes from**: the agent loop is ported from [earendil-works/pi](https://github.com/earendil-works/pi) (MIT), context normalisation/compaction from [openai/codex](https://github.com/openai/codex) (Apache-2.0), and the tool interface follows [google/adk-go](https://github.com/google/adk-go) (Apache-2.0). Every ported file carries a provenance header; the full list and license texts are in [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
@@ -312,7 +313,8 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] **Landing page** (ai4picture-inspired visuals, BoardUI free components, bilingual) and light unified login page (Google-only open + one-click demo login + other entries kept disabled)
 - [x] **Cloudflare Worker + D1 unified auth microservice** (Google JWKS verification, Turnstile, Resend email OTP, D1 rate limiting, refresh rotation) and Go `AUTH_MODE=cloudflare` verification bridge
 - [x] **Web demo edition** (`VITE_WEB_DEMO`: basic demo features + Canvas light WebM export, ≤12s with watermark)
-- [ ] Desktop installer (Electron / Tauri packaging wired to the same unified auth)
+- [x] Desktop app: Tauri 2 shell + Go sidecar + bundled FFmpeg (`desktop/`)
+- [ ] Automated desktop builds in CI and code signing (the current GitHub App token lacks the `workflow` scope; build locally or on a self-hosted runner)
 - [ ] Enable email OTP / Apple / WeChat sign-in (APIs ready; awaiting keys and frontend enablement)
 - [ ] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts
 - [ ] Custom filter/transition plugins and cloud template collaboration
