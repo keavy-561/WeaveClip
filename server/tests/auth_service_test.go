@@ -41,7 +41,7 @@ func (r *FakeUserRepo) GetByID(id uint) (*model.User, error) {
 // GetByCFSub finds a user by Cloudflare auth subject.
 func (r *FakeUserRepo) GetByCFSub(sub string) (*model.User, error) {
 	for _, u := range r.users {
-		if u.CFSub == sub {
+		if u.CFSub != nil && *u.CFSub == sub {
 			return u, nil
 		}
 	}

@@ -53,7 +53,7 @@ func (r *fakeUserRepo) GetByID(id uint) (*model.User, error) {
 
 func (r *fakeUserRepo) GetByCFSub(sub string) (*model.User, error) {
 	for _, u := range r.users {
-		if u.CFSub == sub {
+		if u.CFSub != nil && *u.CFSub == sub {
 			return u, nil
 		}
 	}

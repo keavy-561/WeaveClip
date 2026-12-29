@@ -56,7 +56,8 @@ func (s *CFUserService) EnsureCFUser(ctx context.Context, claims *middleware.CFC
 	if byEmail, err := s.users.GetByEmail(email); err != nil {
 		return 0, err
 	} else if byEmail != nil {
-		byEmail.CFSub = sub
+		subCopy := sub
+		byEmail.CFSub = &subCopy
 		if byEmail.Name == "" {
 			byEmail.Name = name
 		}
@@ -72,12 +73,13 @@ func (s *CFUserService) EnsureCFUser(ctx context.Context, claims *middleware.CFC
 		return byEmail.ID, nil
 	}
 
+	subCopy := sub
 	user := &model.User{
 		Email:        email,
 		PasswordHash: "", // 外部账号不设本地密码，/auth/login 在 cloudflare 模式下已关闭
 		Name:         name,
 		Avatar:       claims.Avatar,
-		CFSub:        sub,
+		CFSub:        &subCopy,
 		Role:         role,
 	}
 	if err := s.users.Create(user); err != nil {

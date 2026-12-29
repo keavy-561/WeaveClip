@@ -62,7 +62,7 @@ func (r *MockUserRepo) GetByCFSub(sub string) (*model.User, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, u := range r.users {
-		if u.CFSub != "" && u.CFSub == sub {
+		if u.CFSub != nil && *u.CFSub == sub {
 			cp := u
 			return &cp, nil
 		}
