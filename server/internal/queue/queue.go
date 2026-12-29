@@ -22,12 +22,12 @@ type Handler func(ctx context.Context, payload []byte) error
 
 // Queue 任务队列门面。
 type Queue struct {
-	mock    bool
-	client  *asynq.Client
-	mux     *asynq.ServeMux
+	mock     bool
+	client   *asynq.Client
+	mux      *asynq.ServeMux
 	handlers map[string]Handler
 	redisOpt asynq.RedisClientOpt
-	nextID  int64
+	nextID   int64
 }
 
 // New 创建队列：redisAddr 为空时进入 mock 模式（内联执行，无需 Redis）。

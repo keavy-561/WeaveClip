@@ -1,6 +1,7 @@
 package config
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"regexp"
@@ -37,6 +38,9 @@ type Config struct {
 		Password string `yaml:"password"`
 		DBName   string `yaml:"dbname"`
 		SSLMode  string `yaml:"sslmode"`
+		// Driver: postgres（默认，服务器）| sqlite（桌面端 / 单机，无需外部服务）
+		Driver     string `yaml:"driver"`
+		SQLitePath string `yaml:"sqlite_path"`
 	} `yaml:"database"`
 
 	Redis struct {
@@ -72,12 +76,21 @@ type Config struct {
 	} `yaml:"cors"`
 }
 
-// Load 读取指定环境的配置文件（dev/prod）
+//go:embed defaults/desktop.yaml
+var desktopDefaultsYAML []byte
+
+// Load 读取指定环境的配置文件（dev/prod/desktop）。
+// desktop 环境在找不到外部文件时回退到嵌入的 defaults/desktop.yaml，
+// 因为 sidecar 的工作目录取决于安装位置，不能依赖相对路径。
 func Load(env string) (*Config, error) {
 	path := fmt.Sprintf("config/%s.yaml", env)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read config %s: %w", path, err)
+		if strings.EqualFold(env, "desktop") {
+			data = desktopDefaultsYAML
+		} else {
+			return nil, fmt.Errorf("read config %s: %w", path, err)
+		}
 	}
 
 	// ${VAR} 占位符展开（B04）：prod.yaml 的占位符由环境变量注入
@@ -118,6 +131,16 @@ func overrideFromEnv(cfg *Config) {
 		if _, err := fmt.Sscanf(v, "%d", &cfg.Server.Port); err != nil {
 			fmt.Printf("invalid SERVER_PORT %q: %v\n", v, err)
 		}
+	}
+	if v := os.Getenv("DATABASE_DRIVER"); v != "" {
+		cfg.Database.Driver = strings.ToLower(v)
+	}
+	if v := os.Getenv("DATABASE_SQLITE_PATH"); v != "" {
+		cfg.Database.SQLitePath = v
+	}
+	// 桌面端 / 单机模式：默认 SQLite，无需 Postgres / Redis / MinIO
+	if strings.EqualFold(os.Getenv("APP_ENV"), "desktop") && cfg.Database.Driver == "" {
+		cfg.Database.Driver = "sqlite"
 	}
 	if v := os.Getenv("DATABASE_HOST"); v != "" {
 		cfg.Database.Host = v

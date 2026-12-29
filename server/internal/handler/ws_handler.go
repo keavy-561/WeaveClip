@@ -15,10 +15,10 @@ import (
 
 // WSHandler 渲染进度 WebSocket 端点（工单 B19，D2：/ws/render/:renderId）。
 type WSHandler struct {
-	hub          *ws.Hub
-	renderRepo   repository.RenderRepository
-	projects     service.ProjectFinder
-	upgrader     websocket.Upgrader
+	hub        *ws.Hub
+	renderRepo repository.RenderRepository
+	projects   service.ProjectFinder
+	upgrader   websocket.Upgrader
 }
 
 // NewWSHandler 创建 WebSocket 处理器。

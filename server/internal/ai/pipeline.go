@@ -12,14 +12,14 @@ import (
 
 // Intent IntentParser 的结构化输出。
 type Intent struct {
-	TargetDuration  float64  `json:"targetDuration"`
-	Style           string   `json:"style"`
-	Mood            string   `json:"mood"`
-	Keywords        []string `json:"keywords"`
-	UseAllAssets    bool     `json:"useAllAssets"`
-	NeedMirroring   bool     `json:"needMirroring"`   // 是否需要追问澄清
-	ClarifyingQs    []string `json:"clarifyingQuestions"`
-	RawPrompt       string   `json:"rawPrompt"`
+	TargetDuration float64  `json:"targetDuration"`
+	Style          string   `json:"style"`
+	Mood           string   `json:"mood"`
+	Keywords       []string `json:"keywords"`
+	UseAllAssets   bool     `json:"useAllAssets"`
+	NeedMirroring  bool     `json:"needMirroring"` // 是否需要追问澄清
+	ClarifyingQs   []string `json:"clarifyingQuestions"`
+	RawPrompt      string   `json:"rawPrompt"`
 }
 
 // IntentParser 把自然语言解析为结构化意图（组件 1/5）。

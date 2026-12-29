@@ -435,6 +435,13 @@ export function LoginPage() {
 
           <p className="mt-8 text-center text-[12px] leading-relaxed text-[#98a2b3]">{t('login.terms')}</p>
           <p className="mt-1 text-center text-[12px] text-[#98a2b3]">{t('login.footer')}</p>
+          <p className="mt-2 flex items-center justify-center gap-4 text-[12px] text-[#98a2b3]">
+            <a href="/privacy" className="hover:text-[#155dfc]">{t('landing.footer.linkPrivacy')}</a>
+            <span aria-hidden>·</span>
+            <a href="/terms" className="hover:text-[#155dfc]">{t('landing.footer.linkTerms')}</a>
+            <span aria-hidden>·</span>
+            <a href="/download" className="hover:text-[#155dfc]">{t('landing.footer.linkDesktop')}</a>
+          </p>
         </div>
       </main>
     </div>

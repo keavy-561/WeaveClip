@@ -11,6 +11,7 @@ import (
 	"gorm.io/datatypes"
 
 	"github.com/weaveclip/server/internal/ai"
+	"github.com/weaveclip/server/internal/harness"
 	"github.com/weaveclip/server/internal/model"
 	"github.com/weaveclip/server/internal/repository"
 )
@@ -24,15 +25,39 @@ type ChatService struct {
 	llm       ai.LLMClient
 	// mock 启发式：LLM 为 MockLLM 时用关键词规则生成操作（便于前端联调）
 	mockHeuristic bool
+	// agentLLM 非空时走 Agent Harness（tool calling 多轮），否则沿用一次性 JSON 输出链路
+	agentLLM harness.LLM
+	// agentResolver 按用户解析 BYOK 模型（优先于全局 agentLLM）
+	agentResolver func(userID uint) harness.LLM
 }
 
 // NewChatService 创建对话编辑服务。
 func NewChatService(projects ProjectFinder, assets repository.AssetRepository,
 	timelines *TimelineService, edits repository.EditRepository, llm ai.LLMClient) *ChatService {
+	return NewChatServiceWithAgent(projects, assets, timelines, edits, llm, nil)
+}
+
+// SetAgentLLMResolver 设置按用户解析模型的回调（桌面端 BYOK）。
+func (s *ChatService) SetAgentLLMResolver(fn func(userID uint) harness.LLM) { s.agentResolver = fn }
+
+// agentFor 返回本次对话应使用的 Agent 模型。
+func (s *ChatService) agentFor(userID uint) harness.LLM {
+	if s.agentResolver != nil {
+		if l := s.agentResolver(userID); l != nil {
+			return l
+		}
+	}
+	return s.agentLLM
+}
+
+// NewChatServiceWithAgent 额外注入支持 tool calling 的模型（internal/harness.LLM）；
+// 注入后对话编辑走 Agent Harness：模型可先查看时间线/素材，再提交修改操作。
+func NewChatServiceWithAgent(projects ProjectFinder, assets repository.AssetRepository,
+	timelines *TimelineService, edits repository.EditRepository, llm ai.LLMClient, agentLLM harness.LLM) *ChatService {
 	_, isMock := llm.(*ai.MockLLM)
 	return &ChatService{
 		projects: projects, assets: assets, timelines: timelines, edits: edits, llm: llm,
-		mockHeuristic: isMock,
+		mockHeuristic: isMock, agentLLM: agentLLM,
 	}
 }
 
@@ -98,14 +123,30 @@ func (s *ChatService) ChatStreamWithOptions(ctx context.Context, projectID, user
 		return nil, fmt.Errorf("stored timeline invalid: %w", err)
 	}
 
+	agentLLM := s.agentFor(userID)
 	var output *ai.ChatAgentOutput
-	if s.mockHeuristic {
+	if s.mockHeuristic && agentLLM == nil {
 		output = heuristicChat(message, selectedClipID, &dsl, assets)
 		if onDelta != nil && output.Message != "" {
 			if dErr := onDelta(output.Message); dErr != nil {
 				return nil, dErr
 			}
 		}
+	} else if agentLLM != nil {
+		// Agent Harness：工具内部已顺序应用并校验操作，dsl 即为最新时间线
+		agent, applied := NewHarnessAgent(HarnessAgentConfig{LLM: agentLLM}, &dsl, assets)
+		output, err = runHarnessChat(ctx, agent, applied, message, selectedClipID, onDelta)
+		if err != nil {
+			return nil, err
+		}
+		result := &ChatResult{Reply: output.Message, Operations: output.Operations}
+		if len(output.Operations) == 0 {
+			return result, nil
+		}
+		if err := s.persistChatResult(projectID, latest, &dsl, output, message, dryRun, result); err != nil {
+			return nil, err
+		}
+		return result, nil
 	} else {
 		output, err = s.llmChat(ctx, &dsl, assets, message, selectedClipID, onDelta)
 		if err != nil {
@@ -122,23 +163,32 @@ func (s *ChatService) ChatStreamWithOptions(ctx context.Context, projectID, user
 	if err != nil {
 		return nil, fmt.Errorf("apply operations: %w", err)
 	}
+	if err := s.persistChatResult(projectID, latest, newDSL, output, message, dryRun, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// persistChatResult 校验应用后的时间线并落库（dryRun 时只返回预览），同时写入编辑历史。
+func (s *ChatService) persistChatResult(projectID uint, latest *model.Timeline, newDSL *ai.DSLTimeline,
+	output *ai.ChatAgentOutput, message string, dryRun bool, result *ChatResult) error {
 	// 应用后的时间线必须可直接渲染：全量校验（含同轨无重叠），LLM 产出非法时
 	// 明确报错而不是把脏数据落库（工单 WO8-13）
 	if err := newDSL.Validate(); err != nil {
-		return nil, fmt.Errorf("applied timeline invalid: %w", err)
+		return fmt.Errorf("applied timeline invalid: %w", err)
 	}
 	raw, err := newDSL.Marshal()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if dryRun {
 		// 仅返回内存预览结果，不落库；正式版本由前端确认修改单后显式 PUT 保存
 		result.Timeline = &model.Timeline{ProjectID: projectID, Version: latest.Version, TimelineJSON: datatypes.JSON(raw)}
-		return result, nil
+		return nil
 	}
 	timeline, err := s.timelines.SaveInternal(projectID, raw, "AI chat edit")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	result.Timeline = timeline
 
@@ -151,7 +201,7 @@ func (s *ChatService) ChatStreamWithOptions(ctx context.Context, projectID, user
 		BeforeJSON: datatypes.JSON(latest.TimelineJSON),
 		AfterJSON:  datatypes.JSON(raw),
 	})
-	return result, nil
+	return nil
 }
 
 // initEmptyTimeline 为尚无持久化时间线的项目创建版本 1 空时间线。

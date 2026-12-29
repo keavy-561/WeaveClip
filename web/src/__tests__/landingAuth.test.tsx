@@ -3,7 +3,8 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { render } from '@/utils/test-utils';
 import { AppRoutes } from '@/App';
-import { LandingPage } from '@/pages/Landing';
+import i18n from '@/locales/i18n';
+import { LandingPage, DownloadPage, PrivacyPage, TermsPage } from '@/pages/Landing';
 import { ExportDrawer } from '@/components/editor/ExportDrawer';
 import { useEditorStore } from '@/stores/editorStore';
 import { createDefaultDSL } from '@/data/mockProject';
@@ -167,5 +168,65 @@ describe('ExportDrawer in web demo mode', () => {
 
     fireEvent.click(screen.getByTestId('export-start-btn'));
     await waitFor(() => expect(screen.getByTestId('export-status-box').textContent).toMatch(/不支持|Canvas/));
+  });
+});
+describe('Official site sub pages (download / privacy / terms)', () => {
+  beforeEach(async () => {
+    // i18n 实例全局共享，前一个用例可能把语言切到了 en
+    await i18n.changeLanguage('zh');
+  });
+  it('links to /download from the landing nav and footer', () => {
+    render(<AppRoutes />);
+    expect(screen.getByRole('link', { name: '下载' })).toHaveAttribute('href', '/download');
+    expect(screen.getByRole('link', { name: '下载桌面端' })).toHaveAttribute('href', '/download');
+    expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: '服务条款' })).toHaveAttribute('href', '/terms');
+  });
+
+  it('renders the download page with Windows/macOS cards and a coming-soon state until a release exists', () => {
+    render(
+      <Routes>
+        <Route path="/" element={<DownloadPage />} />
+      </Routes>,
+    );
+    expect(screen.getByTestId('download-page')).toBeInTheDocument();
+    expect(screen.getByTestId('download-card-windows')).toBeInTheDocument();
+    expect(screen.getByTestId('download-card-macos')).toBeInTheDocument();
+    expect(screen.getByTestId('download-btn-windows')).toBeDisabled();
+    expect(screen.getByTestId('download-btn-macos')).toBeDisabled();
+    expect(screen.getAllByRole('link', { name: /GitHub Releases/ })[0]).toHaveAttribute('href', expect.stringContaining('/releases'));
+  });
+
+  it('renders privacy and terms with numbered sections and a contact block', () => {
+    render(
+      <Routes>
+        <Route path="/" element={<PrivacyPage />} />
+      </Routes>,
+    );
+    expect(screen.getByTestId('privacy-page')).toBeInTheDocument();
+    expect(screen.getByTestId('privacy-page-section-0')).toBeInTheDocument();
+    expect(screen.getByTestId('privacy-page-section-7')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /legal@weaveclip\.dev/ })).toBeInTheDocument();
+
+    cleanup();
+    render(
+      <Routes>
+        <Route path="/" element={<TermsPage />} />
+      </Routes>,
+    );
+    expect(screen.getByTestId('terms-page')).toBeInTheDocument();
+    expect(screen.getByTestId('terms-page-section-7')).toBeInTheDocument();
+  });
+
+  it('switches the download page language with the header toggle', async () => {
+    render(
+      <Routes>
+        <Route path="/" element={<DownloadPage />} />
+      </Routes>,
+    );
+    expect(screen.getByText('把剪辑台装进你的电脑')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('site-lang-toggle'));
+    expect(await screen.findByText('Put the editing suite on your computer')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Coming soon/ })).toHaveLength(2);
   });
 });

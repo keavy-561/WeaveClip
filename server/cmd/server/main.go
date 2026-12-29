@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -17,7 +18,10 @@ import (
 	"github.com/weaveclip/server/internal/ai"
 	"github.com/weaveclip/server/internal/config"
 	"github.com/weaveclip/server/internal/database"
+	"gorm.io/gorm"
+
 	"github.com/weaveclip/server/internal/handler"
+	"github.com/weaveclip/server/internal/harness"
 	"github.com/weaveclip/server/internal/jobs"
 	"github.com/weaveclip/server/internal/media"
 	"github.com/weaveclip/server/internal/middleware"
@@ -131,6 +135,24 @@ func main() {
 		cfProvisioner = service.NewCFUserService(userRepo)
 	}
 	middleware.InitAuthMode(authMode, cfProvisioner)
+	if authMode == middleware.AuthModeCloudflare {
+		// 验签公钥：CF_AUTH_PUBLIC_KEY_PEM（SPKI PEM）或 CF_AUTH_JWKS_URL（Worker /v1/auth/keys）。
+		// 桌面端（APP_ENV=desktop）只内置公钥，禁止回退到 HS256 对称密钥。
+		cfPubPem := strings.TrimSpace(os.Getenv("CF_AUTH_PUBLIC_KEY_PEM"))
+		cfJwks := strings.TrimSpace(os.Getenv("CF_AUTH_JWKS_URL"))
+		if err := middleware.InitCFAuth(cfPubPem, cfJwks, env == "desktop" || cfPubPem != "" || cfJwks != ""); err != nil {
+			slog.Error("invalid Cloudflare auth key configuration", "error", err)
+			os.Exit(1)
+		}
+		cfKeyMode := "hs256-fallback"
+		switch {
+		case cfPubPem != "":
+			cfKeyMode = "es256-static-key"
+		case cfJwks != "":
+			cfKeyMode = "es256-jwks"
+		}
+		slog.Info("cloudflare auth verification configured", "mode", cfKeyMode, "hs256_fallback", cfPubPem == "" && cfJwks == "")
+	}
 	slog.Info("auth mode configured", "auth_mode", authMode)
 
 	var assetRepo repository.AssetRepository
@@ -186,8 +208,18 @@ func main() {
 	} else {
 		editRepo = repository.NewMockEditRepo()
 	}
-	chatService := service.NewChatService(projectService, assetRepo, timelineService, editRepo, llmClient)
+	// Agent Harness：配置了 OPENAI/ANTHROPIC 密钥（或用户自定义 BYOK）时，对话编辑走 tool calling 多轮；
+	// 未配置时 llmClient 为 MockLLM，沿用启发式链路。
+	agentLLM := harness.FromEnv()
+	if agentLLM != nil {
+		slog.Info("agent harness enabled for chat editing", "llm", agentLLM.Name())
+	}
+	chatService := service.NewChatServiceWithAgent(projectService, assetRepo, timelineService, editRepo, llmClient, agentLLM)
+	// BYOK：用户在设置里填入自己的模型密钥时，按用户解析 harness 模型（桌面端密钥只存本机）
+	aiSettings := service.NewAISettingsService(func() *gorm.DB { return db })
+	chatService.SetAgentLLMResolver(aiSettings.LLMFor)
 	chatHandler := handler.NewChatHandler(chatService)
+	aiSettingsHandler := handler.NewAISettingsHandler(aiSettings)
 
 	// 异步任务队列（B14/B15）：mock 模式内联执行，真实模式仅入队由 worker 消费
 	var taskQueue *queue.Queue
@@ -228,8 +260,8 @@ func main() {
 	}
 	var renderNotifier ws.RenderNotifier
 	var renderNotifyFinal ws.RenderNotifier
-	if database.IsMockMode() {
-		// mock 内联执行：Hub 本进程直推（终态用阻塞投递，工单 WO8-15）
+	if database.IsMockMode() || database.IsSQLite(db) {
+		// mock / 桌面单机模式内联执行：Hub 本进程直推（终态用阻塞投递，工单 WO8-15）
 		renderNotifier = hub.Broadcast
 		renderNotifyFinal = func(id string, payload any) {
 			hub.BroadcastBlocking(id, payload, 5*time.Second)
@@ -302,6 +334,11 @@ func main() {
 				aiRoutes.POST("/outline", aiHandler.Outline)
 			}
 			projects.POST("/:id/chat", chatHandler.Chat)
+			settings := api.Group("/settings", middleware.Auth())
+			{
+				settings.GET("/ai", aiSettingsHandler.Get)
+				settings.PUT("/ai", aiSettingsHandler.Save)
+			}
 			projects.POST("/:id/analyze", analyzeHandler.Start)
 			projects.GET("/:id/analysis", analyzeHandler.Status)
 			projects.POST("/:id/render", renderHandler.Start)
@@ -316,6 +353,13 @@ func main() {
 
 	// WebSocket 渲染进度（D2 裁定路径）
 	r.GET("/ws/render/:renderId", middleware.WSQueryAuth(), wsHandler.Render)
+
+	// 桌面端：Go 进程直接托管打包好的官网 + 编辑器（STATIC_DIR，默认 ../web/dist 或 ./static），
+	// 这样登录 / Google 授权的 origin 是 http://127.0.0.1:<port>，可加入 Google 授权来源与 Worker CORS。
+	if staticDir := resolveStaticDir(os.Getenv("STATIC_DIR")); staticDir != "" {
+		serveSPA(r, staticDir)
+		slog.Info("serving frontend from", "dir", staticDir)
+	}
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
 	slog.Info("server starting", "addr", addr, "env", env, "mode", cfg.Server.Mode)
@@ -339,4 +383,39 @@ func main() {
 		slog.Error("server shutdown error", "error", err)
 	}
 	slog.Info("server exited")
+}
+
+// resolveStaticDir 返回可用的前端静态目录；不存在返回空串（纯 API 模式）。
+func resolveStaticDir(env string) string {
+	candidates := []string{}
+	if strings.TrimSpace(env) != "" {
+		candidates = append(candidates, env)
+	}
+	candidates = append(candidates, "static", "../web/dist", "./web/dist")
+	for _, dir := range candidates {
+		if st, err := os.Stat(filepath.Join(dir, "index.html")); err == nil && !st.IsDir() {
+			return dir
+		}
+	}
+	return ""
+}
+
+// serveSPA 托管单页应用：/api、/ws 之外的非资源路径回退到 index.html。
+func serveSPA(r *gin.Engine, dir string) {
+	fileServer := http.FileServer(http.Dir(dir))
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/ws/") {
+			c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "route not found"})
+			return
+		}
+		if p != "/" {
+			if _, err := os.Stat(filepath.Join(dir, filepath.Clean(p))); err == nil {
+				fileServer.ServeHTTP(c.Writer, c.Request)
+				return
+			}
+		}
+		c.Header("Cache-Control", "no-cache")
+		http.ServeFile(c.Writer, c.Request, filepath.Join(dir, "index.html"))
+	})
 }

@@ -107,4 +107,3 @@ func ParseResponse[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	}
 	return result
 }
-

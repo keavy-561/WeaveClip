@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Globe, Sparkles, LayoutGrid, Clapperboard, Wand2, LogOut } from 'lucide-react';
+import { Globe, Sparkles, LayoutGrid, Clapperboard, Wand2, LogOut, Settings } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { cn, isWebDemoMode } from '@/lib/utils';
+import { cn, isRealApiMode, isWebDemoMode } from '@/lib/utils';
 import { authService } from '@/services/authService';
+import { AISettingsDialog } from '@/components/AISettingsDialog';
 import { getStoredAuthUser, TOKEN_KEY } from '@/services/authWorker';
 
 export function TopNav() {
@@ -17,6 +18,8 @@ export function TopNav() {
   const navigate = useNavigate();
   const demoMode = isWebDemoMode();
   const [user] = useState(() => getStoredAuthUser());
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const showAiSettings = isRealApiMode();
   const displayName = user?.name || user?.email?.split('@')[0] || t('common.demoUser');
 
   const handleLogout = async () => {
@@ -77,6 +80,18 @@ export function TopNav() {
         <Button variant="ai" size="sm" className="h-8 px-3.5" onClick={() => navigate('/create')}>
           {t('home.startCreate')}
         </Button>
+        {showAiSettings && (
+          <button
+            type="button"
+            onClick={() => setAiSettingsOpen(true)}
+            title={t('aiSettings.title')}
+            aria-label={t('aiSettings.title')}
+            data-testid="nav-ai-settings"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-weave-line bg-weave-panel text-weave-txt2 transition-colors hover:border-weave-line2 hover:text-weave-txt cursor-pointer"
+          >
+            <Settings size={14} />
+          </button>
+        )}
         <span className="hidden items-center gap-2 rounded-md border border-weave-line bg-weave-panel px-2.5 py-1 text-xs text-weave-txt2 md:inline-flex" data-testid="nav-user">
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-weave-ai/20 text-[10px] font-semibold text-weave-ai">
             {displayName.slice(0, 1).toUpperCase()}
@@ -94,6 +109,7 @@ export function TopNav() {
           <LogOut size={14} />
         </button>
       </div>
+      {showAiSettings && <AISettingsDialog open={aiSettingsOpen} onOpenChange={setAiSettingsOpen} />}
     </header>
   );
 }
