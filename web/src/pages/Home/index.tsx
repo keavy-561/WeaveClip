@@ -354,7 +354,7 @@ export function HomePage() {
       </main>
 
       <footer className="border-t border-weave-line py-5 text-center text-xs text-weave-txt3">
-        WeaveClip · 织剪 — AI Native Video Editing Workspace · React 18 + assistant-ui + Tailwind CSS v4
+        Weave — AI Native Video Editing Workspace · React 18 + assistant-ui + Tailwind CSS v4
       </footer>
     </div>
   );

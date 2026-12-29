@@ -1,12 +1,28 @@
 import { cn } from '@/lib/utils';
 
+/**
+ * 品牌 Logo：蓝紫色块圆团 + 双胶囊形眼睛。
+ * 图形路径直接取自参考站 https://ai4picture.gemmae.dev/ 的页眉静态 Logo SVG（viewBox 100x100，
+ * 主体 fill="#3080ff"，眼睛 fill="#fff"），原样复用，未做二次描摹变形。
+ */
+const MARK_BODY = "M 51.00 9.16 L 53.09 10.08 L 55.09 10.96 L 57.03 11.81 L 58.92 12.64 L 60.77 13.45 L 62.59 14.25 L 64.38 15.04 L 66.17 15.82 L 67.95 16.61 L 69.74 17.39 L 71.53 18.19 L 73.30 19.07 L 75.04 20.03 L 76.73 21.09 L 78.37 22.24 L 80.00 23.43 L 81.58 24.72 L 83.10 26.10 L 84.54 27.56 L 85.91 29.11 L 87.21 30.74 L 88.46 32.41 L 89.64 34.16 L 90.74 35.98 L 91.75 37.86 L 92.65 39.80 L 93.45 41.80 L 94.16 43.85 L 94.77 45.94 L 95.32 48.07 L 95.73 50.24 L 96.04 52.43 L 96.22 54.66 L 96.27 56.89 L 96.20 59.14 L 96.06 61.40 L 95.78 63.65 L 95.37 65.89 L 94.82 68.11 L 94.17 70.31 L 93.41 72.49 L 92.51 74.62 L 91.49 76.70 L 90.39 78.75 L 89.15 80.72 L 87.81 82.64 L 86.36 84.48 L 84.82 86.26 L 83.18 87.93 L 81.44 89.52 L 79.61 91.01 L 77.71 92.40 L 75.73 93.69 L 73.68 94.87 L 71.57 95.92 L 69.41 96.87 L 67.19 97.68 L 64.94 98.39 L 62.66 98.97 L 60.35 99.41 L 58.02 99.73 L 55.68 99.91 L 53.34 99.97 L 51.00 99.90 L 48.68 99.71 L 46.38 99.39 L 44.11 98.94 L 41.86 98.40 L 39.66 97.71 L 37.51 96.91 L 35.40 96.03 L 33.36 95.03 L 31.38 93.92 L 29.49 92.69 L 27.66 91.39 L 25.89 90.02 L 24.21 88.57 L 22.63 87.01 L 21.13 85.39 L 19.75 83.69 L 18.45 81.94 L 17.22 80.16 L 16.10 78.32 L 15.07 76.44 L 14.17 74.51 L 13.37 72.55 L 12.67 70.57 L 12.07 68.56 L 11.54 66.56 L 11.11 64.54 L 10.80 62.51 L 10.58 60.48 L 10.48 58.45 L 10.49 56.43 L 10.56 54.42 L 10.72 52.43 L 10.97 50.47 L 11.32 48.53 L 11.76 46.61 L 12.27 44.73 L 12.78 42.86 L 13.29 40.99 L 13.80 39.12 L 14.32 37.24 L 14.84 35.33 L 15.37 33.39 L 15.92 31.40 L 16.47 29.36 L 17.05 27.25 L 17.65 25.06 L 18.28 22.77 L 18.93 20.37 L 19.65 17.84 L 20.51 15.28 L 21.61 12.81 L 22.96 10.46 L 24.60 8.37 L 26.51 6.61 L 28.70 5.28 L 31.12 4.43 L 33.69 4.05 L 36.34 4.10 L 39.01 4.55 L 41.62 5.26 L 44.14 6.19 L 46.55 7.21 L 48.83 8.21 Z";
+const MARK_EYE_1 = "M 60.72 33.03 L 62.31 34.36 L 63.38 35.95 L 64.11 37.31 L 64.68 38.42 L 65.17 39.42 L 65.61 40.36 L 66.04 41.33 L 66.51 42.39 L 67.03 43.65 L 67.67 45.27 L 68.26 47.43 L 68.05 49.72 L 66.91 51.65 L 65.10 52.97 L 62.87 53.24 L 60.72 52.49 L 59.06 50.73 L 58.13 48.64 L 57.54 47.14 L 57.08 46.03 L 56.68 45.09 L 56.29 44.22 L 55.89 43.35 L 55.43 42.39 L 54.84 41.22 L 53.98 39.60 L 52.88 37.15 L 53.17 34.84 L 54.56 33.17 L 56.57 32.38 L 58.71 32.33 Z";
+const MARK_EYE_2 = "M 79.27 29.94 L 80.43 31.56 L 81.15 32.83 L 81.66 33.79 L 82.06 34.58 L 82.40 35.28 L 82.72 35.94 L 83.04 36.61 L 83.37 37.36 L 83.76 38.25 L 84.25 39.42 L 84.93 41.14 L 85.73 43.82 L 85.44 46.59 L 83.67 47.97 L 81.25 47.32 L 79.27 45.38 L 78.11 43.20 L 77.51 41.61 L 77.11 40.60 L 76.79 39.84 L 76.52 39.20 L 76.25 38.61 L 75.99 38.01 L 75.69 37.36 L 75.32 36.57 L 74.80 35.51 L 73.88 33.76 L 72.46 30.54 L 73.08 28.10 L 75.22 27.57 L 77.51 28.48 Z";
+
 export function BrandMark({ size = 28, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className={cn('shrink-0', className)}>
-      <rect x="1" y="1" width="30" height="30" rx="8" fill="#1B1C20" stroke="#3A3D45" />
-      <path d="M7 11L25 22" stroke="#2DD4BF" strokeWidth="3.2" strokeLinecap="round" />
-      <path d="M7 22L25 11" stroke="#8B7CFF" strokeWidth="3.2" strokeLinecap="round" />
-      <rect x="14.4" y="14.4" width="3.2" height="3.2" rx="0.6" transform="rotate(45 16 16)" fill="#F3F4F6" />
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      fill="none"
+      role="img"
+      aria-label="Weave"
+      className={cn('shrink-0', className)}
+    >
+      <path d={MARK_BODY} fill="#3080ff" />
+      <path d={MARK_EYE_1} fill="#fff" />
+      <path d={MARK_EYE_2} fill="#fff" />
     </svg>
   );
 }
@@ -16,9 +32,7 @@ export function BrandLogo({ subtitle, className }: { subtitle?: string; classNam
     <div className={cn('flex items-center gap-2.5', className)}>
       <BrandMark size={30} />
       <div className="leading-tight">
-        <div className="text-[15px] font-bold tracking-wide text-weave-txt">
-          织剪 <span className="font-semibold text-weave-txt2">WeaveClip</span>
-        </div>
+        <div className="text-[16px] font-bold tracking-tight text-weave-txt">Weave</div>
         {subtitle && <div className="mt-0.5 text-[10.5px] text-weave-txt3">{subtitle}</div>}
       </div>
     </div>

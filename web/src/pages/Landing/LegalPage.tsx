@@ -25,7 +25,7 @@ export function LegalPage({
   const title = t(`landing.${kind}.pageTitle`);
 
   return (
-    <SitePageShell title={`WeaveClip 织剪 — ${title}`} pageTestId={pageTestId}>
+    <SitePageShell title={`Weave — ${title}`} pageTestId={pageTestId}>
       <article className="wc-legal">
         <p className="text-xs font-semibold uppercase tracking-wider text-[#155dfc]">{title}</p>
         <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#101828] sm:text-4xl">{meta.title}</h1>

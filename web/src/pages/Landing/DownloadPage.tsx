@@ -46,7 +46,7 @@ export function DownloadPage() {
   }));
 
   return (
-    <SitePageShell title="WeaveClip 织剪 — 下载桌面端" pageTestId="download-page">
+    <SitePageShell title="Weave — 下载桌面端" pageTestId="download-page">
       <section className="text-center">
         <p className="inline-flex items-center gap-1.5 rounded-full border border-[#dbe4ff] bg-[#eff4ff] px-3 py-1 text-xs font-semibold text-[#155dfc]">
           <Download size={12} /> {t('landing.download.badge')} v{DESKTOP_RELEASES.version}

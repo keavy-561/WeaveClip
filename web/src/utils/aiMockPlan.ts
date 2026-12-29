@@ -97,7 +97,7 @@ export function buildMockChatPlan(
     if (/^(hi|hello|hey|你好|您好|在吗|嗨)[!！。. ]*$/i.test(q.trim())) {
       return {
         reply: isZh
-          ? '你好，我是织剪副驾。选中任意片段后告诉我需求，或点下方快捷指令——我会先给出可预览、可撤销的剪辑修改单。'
+          ? '你好，我是 Weave 副驾。选中任意片段后告诉我需求，或点下方快捷指令——我会先给出可预览、可撤销的剪辑修改单。'
           : 'Hi! I am your Weave co-pilot. Select a clip and tell me what you want, or try a quick action below — every AI edit comes as a previewable, reversible proposal.',
         proposal: null,
       };

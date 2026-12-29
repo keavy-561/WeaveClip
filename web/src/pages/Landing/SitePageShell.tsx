@@ -31,7 +31,7 @@ export function SitePageShell({
     <div className="wc-landing wc-light min-h-screen bg-white text-[#101828]" data-testid={pageTestId}>
       <header className="sticky top-0 z-30 border-b border-[#eef0f4] bg-white/85 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <button type="button" onClick={() => navigate('/')} className="cursor-pointer" aria-label="WeaveClip">
+          <button type="button" onClick={() => navigate('/')} className="cursor-pointer" aria-label="Weave">
             <LandingWordmark tone="dark" markSize={28} />
           </button>
           <div className="flex items-center gap-2">
@@ -55,7 +55,7 @@ export function SitePageShell({
 
       <footer className="border-t border-[#eef0f4] bg-white">
         <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-8 text-xs text-[#98a2b3] sm:flex-row sm:items-center sm:justify-between">
-          <span>© 2026 WeaveClip · {t('landing.footer.builtWith')}</span>
+          <span>© 2026 Weave · {t('landing.footer.builtWith')}</span>
           <span className="inline-flex items-center gap-4">
             <a href="/privacy" className="hover:text-[#155dfc]">{t('landing.footer.linkPrivacy')}</a>
             <a href="/terms" className="hover:text-[#155dfc]">{t('landing.footer.linkTerms')}</a>
