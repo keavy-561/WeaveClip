@@ -1,0 +1,8 @@
+# 本地开发（wrangler dev）密钥示例：复制为 .dev.vars 后填写真实值
+JWT_SECRET=please-change-to-a-random-string-at-least-32-chars
+GOOGLE_CLIENT_ID=your-google-oauth-web-client-id.apps.googleusercontent.com
+TURNSTILE_SECRET=your-turnstile-secret
+TURNSTILE_SITE_KEY=your-turnstile-site-key
+RESEND_API_KEY=re_your_resend_api_key
+RESEND_FROM=WeaveClip <no-reply@auth.example.dev>
+ENABLE_EMAIL_OTP=false

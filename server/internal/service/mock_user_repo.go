@@ -46,8 +46,40 @@ func (r *MockUserRepo) GetByEmail(email string) (*model.User, error) {
 func (r *MockUserRepo) Create(user *model.User) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	user.ID = uint(len(r.users) + 1)
+	var maxID uint
+	for _, u := range r.users {
+		if u.ID > maxID {
+			maxID = u.ID
+		}
+	}
+	user.ID = maxID + 1
 	r.users = append(r.users, *user)
+	return nil
+}
+
+// GetByCFSub finds a user by Cloudflare auth subject.
+func (r *MockUserRepo) GetByCFSub(sub string) (*model.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, u := range r.users {
+		if u.CFSub != "" && u.CFSub == sub {
+			cp := u
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+// Update persists an existing user in memory.
+func (r *MockUserRepo) Update(user *model.User) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.users {
+		if r.users[i].ID == user.ID {
+			r.users[i] = *user
+			return nil
+		}
+	}
 	return nil
 }
 

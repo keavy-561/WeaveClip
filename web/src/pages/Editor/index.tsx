@@ -207,7 +207,7 @@ export function EditorPage() {
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-weave-line bg-[#17181C] px-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Link to="/" title={t('editor.backHome')} className="rounded-md p-1.5 text-weave-txt3 hover:bg-weave-elev hover:text-weave-txt">
+          <Link to="/app" title={t('editor.backHome')} className="rounded-md p-1.5 text-weave-txt3 hover:bg-weave-elev hover:text-weave-txt">
             <ArrowLeft size={16} />
           </Link>
           <BrandMark size={26} />

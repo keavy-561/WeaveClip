@@ -46,3 +46,21 @@ func (r *GormUserRepo) GetByID(id uint) (*model.User, error) {
 	}
 	return &user, nil
 }
+
+// GetByCFSub finds a user by Cloudflare auth subject.
+func (r *GormUserRepo) GetByCFSub(sub string) (*model.User, error) {
+	var user model.User
+	err := r.db.Where("cf_sub = ?", sub).First(&user).Error
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &user, nil
+}
+
+// Update persists all fields of an existing user.
+func (r *GormUserRepo) Update(user *model.User) error {
+	return r.db.Save(user).Error
+}

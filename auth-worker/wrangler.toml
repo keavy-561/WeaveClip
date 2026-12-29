@@ -1,0 +1,29 @@
+name = "weaveclip-auth"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# D1：执行 `npx wrangler d1 create weaveclip-auth` 后，把 database_id 替换为真实值
+[[d1_databases]]
+binding = "DB"
+database_name = "weaveclip-auth"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+# 前端站点来源白名单（逗号分隔），部署官网后把正式域名加进来
+ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:4173,https://weaveclip.pages.dev"
+APP_URL = "https://weaveclip.pages.dev"
+# Google OAuth Web Client ID（公开值，可放 vars；也可用 secret）
+GOOGLE_CLIENT_ID = ""
+# Cloudflare Turnstile Site Key（公开值，下发给前端渲染组件）
+TURNSTILE_SITE_KEY = ""
+# 邮箱验证码登录：当前仅开放 Google，保持 false；Resend 配好后可改 true 开放
+ENABLE_EMAIL_OTP = "false"
+ACCESS_TTL_SECONDS = "3600"
+REFRESH_TTL_SECONDS = "2592000"
+
+# Secrets（不要写进仓库，用 `npx wrangler secret put <NAME>` 配置）：
+#   JWT_SECRET         至少 32 位随机串；Go 后端的 JWT_SECRET 必须与之一致
+#   TURNSTILE_SECRET   Cloudflare Turnstile 服务端密钥
+#   RESEND_API_KEY     Resend API Key
+#   RESEND_FROM        已验证的发件人，如 "WeaveClip <no-reply@auth.weaveclip.dev>"
+#   OTP_PEPPER         可选，验证码哈希胡椒；缺省回退 JWT_SECRET

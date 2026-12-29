@@ -1,0 +1,106 @@
+/* 官网 Landing 专用样式：与编辑器暗色主题隔离，色系对齐 ai4picture（深色沉浸 Hero + 蓝白胶囊 + 白色内容区） */
+
+.wc-landing {
+  font-family: var(--font-sans);
+  background: #ffffff;
+  color: #101828;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wc-landing ::selection {
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+.wc-landing .wc-hero-bg {
+  animation: wc-hero-drift 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes wc-hero-drift {
+  0% {
+    transform: scale(1.08) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.14) translate3d(-1.5%, -1.2%, 0);
+  }
+}
+
+.wc-landing .wc-fade-up {
+  animation: wc-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wc-landing .wc-fade-up-delay-1 {
+  animation-delay: 0.1s;
+}
+.wc-landing .wc-fade-up-delay-2 {
+  animation-delay: 0.2s;
+}
+.wc-landing .wc-fade-up-delay-3 {
+  animation-delay: 0.32s;
+}
+
+@keyframes wc-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wc-landing .wc-scroll-dot {
+  animation: wc-scroll-bounce 1.8s ease-in-out infinite;
+}
+
+@keyframes wc-scroll-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(6px);
+    opacity: 1;
+  }
+}
+
+.wc-landing .wc-hero-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 30%, transparent 100%);
+}
+
+.wc-landing .wc-card-hover {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease,
+    border-color 240ms ease,
+    background-color 240ms ease;
+}
+
+.wc-landing .wc-card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 24px 60px -28px rgba(16, 24, 40, 0.35);
+}
+
+.wc-landing .wc-cta-glow {
+  background:
+    radial-gradient(60% 80% at 85% 20%, rgba(48, 128, 255, 0.45), transparent 62%),
+    radial-gradient(40% 60% at 10% 100%, rgba(45, 212, 191, 0.22), transparent 60%),
+    #0b0d12;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-landing .wc-hero-bg,
+  .wc-landing .wc-fade-up,
+  .wc-landing .wc-scroll-dot {
+    animation: none;
+  }
+}

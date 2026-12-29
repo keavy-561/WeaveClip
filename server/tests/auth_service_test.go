@@ -38,6 +38,22 @@ func (r *FakeUserRepo) GetByID(id uint) (*model.User, error) {
 	return nil, nil
 }
 
+// GetByCFSub finds a user by Cloudflare auth subject.
+func (r *FakeUserRepo) GetByCFSub(sub string) (*model.User, error) {
+	for _, u := range r.users {
+		if u.CFSub == sub {
+			return u, nil
+		}
+	}
+	return nil, nil
+}
+
+// Update persists an existing user.
+func (r *FakeUserRepo) Update(user *model.User) error {
+	r.users[user.Email] = user
+	return nil
+}
+
 func TestAuthService_Register(t *testing.T) {
 	repo := NewFakeUserRepo()
 	svc := service.NewAuthService(repo)

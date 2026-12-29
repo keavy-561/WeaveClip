@@ -5,6 +5,7 @@ import { HomePage } from '@/pages/Home';
 import { CreatePage } from '@/pages/Create';
 import { EditorPage } from '@/pages/Editor';
 import { LoginPage } from '@/pages/Login';
+import { LandingPage } from '@/pages/Landing';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,7 +16,8 @@ const queryClient = new QueryClient({
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/app" element={<HomePage />} />
       <Route path="/projects" element={<HomePage />} />
       <Route path="/create" element={<CreatePage />} />
       <Route path="/projects/new" element={<Navigate to="/create" replace />} />

@@ -1,6 +1,6 @@
 <div align="center">
   <img src="doc/images/logo.svg" width="88" height="88" alt="WeaveClip Logo" />
-  <h1>WeaveClip · 织影</h1>
+  <h1>WeaveClip · 织剪</h1>
   <p><strong>对着你的素材说话，得到你想要的视频</strong></p>
   <p><em>Talk to your footage. Get the video you mean.</em></p>
 
@@ -10,7 +10,9 @@
     <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.6" />
     <img src="https://img.shields.io/badge/assistant--ui-0.16-8B7CFF" alt="assistant-ui" />
     <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
+    <img src="https://img.shields.io/badge/BoardUI-React_Aria-155DFC" alt="BoardUI" />
     <img src="https://img.shields.io/badge/Go-1.23+-00ADD8?logo=go&logoColor=white" alt="Go" />
+    <img src="https://img.shields.io/badge/Cloudflare_Workers_+_D1-Auth-F38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers + D1" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License" /></a>
   </p>
 
@@ -21,7 +23,9 @@
 
 ---
 
-WeaveClip（织影）是一个 **AI Native 视频剪辑工作台**。专业五区布局的对标对象是剪映专业版，但灵魂不同：**AI 不做黑盒替剪，而是你的剪辑副驾**。每次对话生成的都是一份**可预览、可应用、可撤销的“剪辑修改单”**——你确认之后，它才落到正式时间线上。
+WeaveClip（织剪）是一个 **AI Native 视频剪辑工作台**：官网首页 + 登录后网页演示版 + 专业五区编辑器 + Go 剪辑渲染后端 + Cloudflare 统一身份认证微服务。编辑器的对标对象是剪映专业版，但灵魂不同：**AI 不做黑盒替剪，而是你的剪辑副驾**。每次对话生成的都是一份**可预览、可应用、可撤销的“剪辑修改单”**——你确认之后，它才落到正式时间线上。
+
+> **产品形态现状**：官网（`/`）与登录页（`/login`）已上线，登录后的网页端为**演示版**（`/app`，基础演示功能 + 轻量 WebM 导出）；完整上传、真实大模型 / Whisper 与 FFmpeg 成片由 Go 后端 / 自托管部署提供；**桌面端安装包（Electron / Tauri 打包）尚未开发，列在 Roadmap 中**。
 
 > 以下截图全部来自真实前端运行画面，非纯静态设计稿。
 
@@ -68,12 +72,13 @@ WeaveClip（织影）是一个 **AI Native 视频剪辑工作台**。专业五�
 | 领域 | 选型 | 为什么选它 |
 | --- | --- | --- |
 | AI 对话与组件原语 | **assistant-ui 0.16** (`@assistant-ui/react`) | `ThreadPrimitive` / `MessagePrimitive` / `ComposerPrimitive` / `ThreadPrimitive.Suggestion` 开箱即用，自定义 `ChatModelAdapter` 支持流式与 `data` part，无需手搓聊天状态机 |
-| UI 组件底座 | **Radix UI + shadcn 风格原子组件** | 无样式可访问性底座（Slider、Switch、Dialog、Slot），视觉完全由我们掌控，摆脱后台味 |
+| 应用内组件底座 | **Radix UI + shadcn 风格原子组件** | 无样式可访问性底座（Slider、Switch、Dialog、Slot），视觉完全由我们掌控，摆脱后台味 |
+| 官网 / 登录页组件 | **BoardUI 原生免费组件**（React Aria + Tailwind v4，源码拷入 `web/src/components/base`） | Button / ButtonLink / SocialButton / Input / Badge 等 copy-paste 源码直接使用，风格对齐参考站而不必手搓；付费组件按需用自研复刻库 lumiDesign 思路补齐 |
 | 样式体系 | **Tailwind CSS v4** (`@tailwindcss/vite`) | `@theme` Token 驱动深色石墨色板与品牌色动态切换，无 SCSS 全局注入负担 |
 | 编辑器状态 | **Zustand 5 + Immer 10** | 高性能局部订阅 + 不可变快照撤销/重做栈；拖拽/滑杆使用瞬态事务合并成单次撤销 |
 | 构建与框架 | **React 18.3 · TypeScript 5.6 · Vite 6** | 与 assistant-ui `peerDependencies`（React 18/19）完美兼容，保持低升级成本 |
 | 数据与多语言 | **TanStack Query 5 · Axios · i18next** | 服务端状态缓存与请求解耦；`zh.json` / `en.json` 双语由 CI `check:i18n` 强校验 |
-| 测试 | **Vitest 4 · Testing Library · jsdom** | 51 个用例覆盖剪辑纯函数、Store 撤销、AI 意图解析、assistant-ui 真实流式应用修改单与多页面交互 |
+| 测试 | **Vitest 4 · Testing Library · jsdom** | 13 个测试文件、81 个用例覆盖剪辑纯函数、Store 撤销、AI 意图解析、assistant-ui 真实流式应用修改单、官网 / 登录页 / 轻量导出纯函数与多页面交互 |
 
 ### 🏗 系统架构
 
@@ -96,6 +101,43 @@ flowchart LR
     Worker -->|"WebSocket 进度 /ws"| Web
 ```
 
+### 🌐 官网、统一身份认证与网页演示版
+
+| 部分 | 实现 |
+| --- | --- |
+| **官网首页 `/`** | 参考 ai4picture.gemmae.dev 的深色沉浸 Hero + 白色内容区视觉：悬浮玻璃导航、蓝 `#155dfc` / 白色胶囊按钮、特性三列标签、浏览器框大图、六项能力卡片、三步工作流截图切换、模型 / 工具 / 基础设施 pill 矩阵、深色 CTA 与四栏页脚；中英双语一键切换；使用 BoardUI 原生 Button / ButtonLink 等组件（React Aria） |
+| **登录页 `/login`** | 浅色分栏设计（左侧品牌面板 + 右侧登录卡片）。**仅开放 Google 注册 / 登录与演示账号一键登录**：远程模式下用 Google Identity Services 官方按钮（`GET /v1/auth/config` 拉取 Client ID），演示账号一键签发 `role=demo` 会话；Apple / 邮箱验证码 / 微信入口保留但禁用并标注“即将开放”；接入 Cloudflare Turnstile 人机验证（失败自动重置） |
+| **统一身份认证微服务 `auth-worker/`** | Cloudflare Worker + D1，零运行时依赖（Web Crypto 实现 HS256 JWT）。Google ID Token 经 JWKS RS256 校验（`aud` / `iss` / `exp` / `nbf` / `email_verified`）；access 1h + refresh 30d（D1 落库、每次轮换、复用已撤销 token 吊销该用户全部会话）；Turnstile siteverify；Resend 6 位邮箱验证码（哈希含 pepper、10 分钟、5 次失败锁定、60s 冷却，默认关闭）；D1 原子计数 IP / 邮箱限流；CORS 白名单与 16KB 请求体限制。详见 [`auth-worker/README.md`](./auth-worker/README.md) |
+| **Go 后端验签桥接** | `AUTH_MODE=cloudflare` 时不再注册本地邮箱密码接口，`Auth()` / `WSQueryAuth()` 校验微服务 JWT（HS256、`iss=weaveclip-auth`、`aud=weaveclip`、必须含 `exp`），按 `cf_sub` 查找本地用户，不存在时按邮箱关联已有账号或新建（`role` 仅接受 `demo` / `user`），再映射为本地 `user_id`；`APP_ENV=prod` 强制要求 `AUTH_MODE=cloudflare`。本地开发保持 `AUTH_MODE=local` 兼容旧登录 |
+| **网页演示版 `VITE_WEB_DEMO=true`** | 官网登录后进入 `/app`：保留草稿箱、时间线编辑、预览、AI 对话演示与**轻量导出**（`utils/lightExport.ts`：Canvas 逐帧绘制 + MediaRecorder 录制 WebM，最长前 12 秒、带“WeaveClip 网页演示版”水印、不含音轨），顶部显示演示版提示条；真实素材上传、LLM / Whisper 与 FFmpeg 多封装渲染仍需 Go 后端 / 桌面端 |
+| **桌面端** | 规划中（Electron / Tauri 方案），当前仓库尚未包含桌面安装包；网页端业务逻辑与统一身份认证已按客户端也可复用的方式拆分 |
+
+部署密钥与步骤见 [`auth-worker/README.md`](./auth-worker/README.md)，需要准备的配置：
+
+| 变量 | 位置 | 说明 |
+| --- | --- | --- |
+| `VITE_API_MODE` / `VITE_API_BASE_URL` | `web/.env.local` | `mock` 本地演示 / `real` 连接 Go 后端 |
+| `VITE_AUTH_API_BASE` | `web/.env.local` | 认证微服务地址（本地 `http://localhost:8787`，线上为 Worker 域名） |
+| `VITE_WEB_DEMO` | `web/.env.local` | `true` 开启网页演示版（强制演示数据 + 轻量 WebM 导出） |
+| `JWT_SECRET` | Worker secret + Go 环境变量 | **两端必须一致**，≥ 32 位随机串 |
+| `GOOGLE_CLIENT_ID` | Worker `[vars]` | Google OAuth Web Client ID（官网域名、`localhost:3000/4173` 加入 Authorized JavaScript origins） |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | Worker `[vars]` / secret | Cloudflare Turnstile 人机验证 |
+| `RESEND_API_KEY` / `RESEND_FROM` | Worker secrets | 邮箱验证码（`ENABLE_EMAIL_OTP=true` 后开放） |
+| `ALLOWED_ORIGINS` / `APP_URL` | Worker `[vars]` | CORS 白名单与官网地址 |
+
+```bash
+# 认证微服务本地启动（详见 auth-worker/README.md）
+cd auth-worker
+npx wrangler d1 migrations apply weaveclip-auth --local
+cp .dev.vars.example .dev.vars   # 填入 JWT_SECRET / GOOGLE_CLIENT_ID / TURNSTILE_* / RESEND_*
+npx wrangler dev                 # http://localhost:8787
+
+# 前端联调统一认证 + 网页演示版
+cd web && echo "VITE_API_MODE=real
+VITE_AUTH_API_BASE=http://localhost:8787
+VITE_WEB_DEMO=true" > .env.local && pnpm dev
+```
+
 ### 🚀 快速开始
 
 > 要求：**Node.js 20+** 与 **pnpm 9**（仓库已通过 `packageManager: pnpm@9.15.9` 锁定版本，运行 `corepack enable` 即可）。
@@ -111,7 +153,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开浏览器访问 `http://localhost:3000`（首页）、`/create`（创作引导）或 `/editor/demo-tokyo`（专业编辑器，默认直接进入）。
+打开浏览器访问 `http://localhost:3000`（官网首页，Login 按钮进入 `/login`；Mock 模式下支持演示账号 / Google 回退一键登录），登录后进入 `/app`（工作台草稿箱），也可以直接访问 `/create`（创作引导）或 `/editor/demo-tokyo`（专业编辑器）。
 
 内置了 16 张本地高清素材缩略图与东京旅行 Mock 工程，不依赖任何外网图床。
 
@@ -133,7 +175,7 @@ pnpm dev
 也可以一键全栈启动：`docker compose up -d --build`，然后通过 Nginx 入口 `http://localhost` 访问。
 
 真实模式已打通的主链路：
-- **登录 / 注册**：`/login` 提供密码登录与创建新账号双 Tab；登录调用 `POST /api/auth/login` 获取真实 JWT，注册调用 `POST /api/auth/register` 成功后自动登录换取 JWT（失败展示后端错误，不写入假 token）。
+- **统一身份认证**：官网与软件本体共用 `/login`（Google 登录 + 演示账号一键登录，其他方式保留禁用）。默认远程模式由 Cloudflare Worker `auth-worker/` 签发 JWT（`VITE_AUTH_API_BASE`），Go 后端 `AUTH_MODE=cloudflare` 只验签并自动建立 / 关联本地用户；本地开发可保持 `AUTH_MODE=local`，此时 Go 保留旧的 `/api/auth/register`、`/api/auth/login` 邮箱密码链路。
 - **创建与导入**：`/create` 真实调用 `POST /api/projects` 创建项目、预签名直传所选素材并 `confirm` 确认（有素材时自动触发 `/generate` 并把 `generationId` 存入会话）；编辑器左侧导入素材同样直传到当前项目。
 - **四幕大纲真实生成**：`/create` 点击“生成大纲”调用鉴权接口 `POST /api/ai/outline`；配置 LLM Key 时返回模型生成的 4 幕标题、摘要、画面建议与时长分配，未配 Key 时返回由用户 prompt 推导的启发式四幕并明确标注 `source: "heuristic"`，接口报错如实展示不静默伪造。
 - **一键生成进度与自动字幕/配乐**：`/generate` 接收 `aspectRatio`、`durationSec`、`autoCaption`、`autoMusic`；后端在生成前对缺失转写的音视频素材自动补齐 ASR（`Analysis.transcript` 落库，并作为上下文输入给规划模型），生成后按素材片段的 `trimIn` 与 `speed` 把时间线映射为不重叠的 `text` 字幕轨、按画幅设置画布尺寸，并在存在音频素材且开启自动配乐时添加低音量 BGM 轨。编辑器顶部实时展示生成状态，完成且用户未做手动改动时自动加载新时间线（若用户已手动编辑则提供一键“加载 AI 成片”按钮防覆盖）。
@@ -185,21 +227,29 @@ pnpm dev
 ```text
 web/src/
 ├── components/
+│   ├── base/             # BoardUI 原生组件（Button / ButtonLink / SocialButton / Input / Badge ...）
+│   ├── auth/             # TurnstileWidget 人机验证
 │   ├── ui/               # shadcn 风格基础组件（Button / Slider / Switch / Dialog ...）
 │   ├── assistant/        # assistant-ui 织剪栏 + 修改单卡片 (data part 渲染器)
-│   ├── editor/           # 左侧素材面板、预览舞台、参数检查器、导出抽屉、品牌库
+│   ├── editor/           # 左侧素材面板、预览舞台、参数检查器、导出抽屉（含轻量 WebM 导出）、品牌库
 │   └── timeline/         # 多轨时间轴（拖拽 / 修剪 / 磁吸 / 播放头）
 ├── data/mockProject.ts   # 默认 VideoDSL、本地素材与草稿演示数据
-├── pages/                # Home / Create / Editor / Login
-├── services/             # Axios 服务层（api / asset / timeline / generate / auth）
+├── hooks/useLightPageTheme.ts  # 官网 / 登录页浅色主题与 16px 基准字号
+├── pages/                # Landing（官网）/ Login（统一认证）/ Home（/app 工作台）/ Create / Editor
+├── services/             # Axios 服务层（api / asset / timeline / generate / auth / authWorker）
 ├── stores/editorStore.ts # Zustand + Immer 时间轴状态、撤销栈与修改单生命周期
+├── styles/boardui/       # BoardUI theme / typography（Tailwind v4 tokens）
 ├── types/                # VideoDSL、Clip、13 种 EditingOperation 类型契约
 ├── utils/
 │   ├── chatAdapter.ts    # assistant-ui ChatModelAdapter（Mock 流式 + Real API）
 │   ├── aiMockPlan.ts     # 中英双语意图解析 → 原生 EditingOperation[]
 │   ├── timelineOps.ts    # 剪辑纯函数（trim/split/delete/压实/磁吸）
+│   ├── lightExport.ts    # 网页演示版 Canvas + MediaRecorder 轻量 WebM 导出
 │   └── dslAdapter.ts     # 前后端 DSL 格式互转
 └── locales/              # zh.json / en.json 中英双语资源
+
+auth-worker/              # Cloudflare Worker + D1 统一身份认证微服务（详见其 README）
+server/                   # Go Gin API + FFmpeg 渲染后端（AUTH_MODE=local|cloudflare）
 ```
 
 ### ✅ 测试与 CI 门禁
@@ -214,7 +264,14 @@ pnpm build
 pnpm run check:i18n
 ```
 
-当前前端测试状态：**12 个测试文件、69 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。
+当前前端测试状态：**13 个测试文件、81 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。
+
+认证微服务（`auth-worker/`）使用 Node 原生 strip-types 测试，共 15 个用例：
+
+```bash
+cd auth-worker
+node --experimental-strip-types --test src/*.test.ts
+```
 
 后端在 `server/` 下运行门禁与真实出片测试：
 
@@ -237,6 +294,11 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] 预览台接入真实 `<video>` 多轨同步解码播放（经 `/api/assets/:id/stream` 拉流，按 `trimIn`/`speed` 对齐播放头与倍速；光流补帧与跨轨转场逐帧混合仍以 FFmpeg 出片为准）
 - [x] 创作页真实 LLM 四幕大纲、`/generate` 参数透传与 ASR 自动字幕/配乐轨、编辑器 `/generate` 进度追踪与完成自动刷新
 - [x] 编辑器素材分析面板（高光一键插入、转写一键上字幕）、导出 WebSocket 实时进度与登录页注册入口
+- [x] **官网首页 Landing**（仿 ai4picture 视觉、BoardUI 免费组件、中英双语）、浅色统一登录页（Google 仅开放 + 演示账号一键登录 + 其他入口保留禁用）
+- [x] **Cloudflare Worker + D1 统一身份认证微服务**（Google JWKS 验签、Turnstile、Resend 邮箱验证码、D1 限流、refresh 轮换）与 Go 后端 `AUTH_MODE=cloudflare` 验签桥接
+- [x] **网页演示版**（`VITE_WEB_DEMO`：基础演示功能 + Canvas 轻量 WebM 导出，≤12s 带水印）
+- [ ] 桌面端安装包（Electron / Tauri 打包，接入同一套统一认证）
+- [ ] 开放邮箱验证码 / Apple / 微信登录（接口已就绪，待配置密钥与前端启用）
 - [ ] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪
 - [ ] 自定义滤镜/转场插件与云端模板协作
 

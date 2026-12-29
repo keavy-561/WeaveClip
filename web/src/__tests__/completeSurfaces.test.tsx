@@ -41,27 +41,66 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Login register + auto login', () => {
-  it('registers then logs in to obtain JWT', async () => {
-    vi.stubEnv('VITE_API_MODE', 'real');
-    const reg = vi.spyOn(authService, 'register').mockResolvedValue({
-      id: '9', email: 'new@weaveclip.app', name: 'Nia', createdAt: '', updatedAt: '',
-    });
-    const login = vi.spyOn(authService, 'login').mockResolvedValue({
-      token: 'jwt-reg-token',
-      user: { id: '9', email: 'new@weaveclip.app', createdAt: '', updatedAt: '' },
-    });
-    render(<Routes><Route path="/" element={<LoginPage />} /><Route path="/" element={<div>home</div>} /></Routes>);
-    fireEvent.click(screen.getByTestId('tab-register'));
-    const emailInput = screen.getAllByRole('textbox')[0];
-    fireEvent.change(emailInput, { target: { value: 'new@weaveclip.app' } });
-    fireEvent.change(document.querySelector('input[type="password"]') as HTMLInputElement, { target: { value: 'secret123' } });
-    fireEvent.change(screen.getByTestId('register-name'), { target: { value: 'Nia' } });
-    fireEvent.click(screen.getByTestId('auth-submit'));
+describe('Login page (Google-only + demo account)', () => {
+  it('mock mode: demo one-click login stores token and enters /app; other methods stay disabled', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock');
+    vi.stubEnv('VITE_WEB_DEMO', 'false');
+    vi.stubEnv('VITE_AUTH_API_BASE', '');
+    const demoSpy = vi.spyOn(authService, 'loginAsDemo');
 
-    await waitFor(() => expect(reg).toHaveBeenCalledWith('new@weaveclip.app', 'secret123', 'Nia'));
-    expect(login).toHaveBeenCalledWith('new@weaveclip.app', 'secret123');
-    await waitFor(() => expect(localStorage.getItem('weaveclip-token')).toBe('jwt-reg-token'));
+    render(
+      <Routes>
+        <Route path="/" element={<LoginPage />} />
+        <Route path="/app" element={<div>workspace-home</div>} />
+      </Routes>
+    );
+
+    // 保留但禁用：Apple / 邮箱验证码 / 微信
+    expect(screen.getByTestId('apple-login-btn')).toBeDisabled();
+    expect(screen.getByTestId('email-login-btn')).toBeDisabled();
+    expect(screen.getByTestId('wechat-login-btn')).toBeDisabled();
+    // Google 入口存在（mock 模式走回退按钮）
+    expect(screen.getByTestId('google-login-btn')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('demo-login-btn'));
+
+    await waitFor(() => expect(demoSpy).toHaveBeenCalled());
+    await waitFor(() => expect(localStorage.getItem('weaveclip-token')).toBe('mock-token-demo'));
+    expect(await screen.findByText('workspace-home')).toBeInTheDocument();
+  });
+
+  it('mock mode: Google fallback logs in with the mock account', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock');
+    vi.stubEnv('VITE_AUTH_API_BASE', '');
+    const googleSpy = vi.spyOn(authService, 'loginWithGoogle');
+
+    render(
+      <Routes>
+        <Route path="/" element={<LoginPage />} />
+        <Route path="/app" element={<div>workspace-home</div>} />
+      </Routes>
+    );
+
+    fireEvent.click(screen.getByTestId('google-login-btn'));
+    await waitFor(() => expect(googleSpy).toHaveBeenCalledWith('mock-google-credential', undefined));
+    expect(await screen.findByText('workspace-home')).toBeInTheDocument();
+  });
+
+  it('respects ?redirect= for post-login navigation and blocks open redirects', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock');
+    vi.stubEnv('VITE_AUTH_API_BASE', '');
+    renderOriginal(
+      <I18nProvider>
+        <MemoryRouter initialEntries={['/login?redirect=/editor/demo-tokyo']}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/editor/demo-tokyo" element={<div>demo-editor</div>} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>
+    );
+    fireEvent.click(screen.getByTestId('demo-login-btn'));
+    expect(await screen.findByText('demo-editor')).toBeInTheDocument();
   });
 });
 

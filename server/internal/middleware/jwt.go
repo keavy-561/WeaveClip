@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -55,12 +56,51 @@ func ParseToken(tokenString string) (uint, error) {
 	}
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
 		return jwtSecret, nil
-	})
+	}, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
 		return 0, err
 	}
-	if claims, ok := token.Claims.(*Claims); ok && token.Valid {
+	if claims, ok := token.Claims.(*Claims); ok && token.Valid && claims.UserID > 0 {
 		return claims.UserID, nil
 	}
 	return 0, errors.New("invalid token")
+}
+
+
+// Cloudflare 认证微服务签发的 JWT 约定。
+const (
+	CFIssuer   = "weaveclip-auth"
+	CFAudience = "weaveclip"
+)
+
+// CFClaims 是 Cloudflare Worker（auth-worker）签发的访问令牌载荷。
+type CFClaims struct {
+	Role     string `json:"role"`
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Avatar   string `json:"avatar"`
+	Provider string `json:"provider"`
+	jwt.RegisteredClaims
+}
+
+// ParseCFToken 校验认证微服务签发的 HS256 JWT（与 Worker 共用 JWT_SECRET）。
+// 必须校验 iss / aud / exp，只接受 HS256。
+func ParseCFToken(tokenString string) (*CFClaims, error) {
+	if len(jwtSecret) == 0 {
+		return nil, errors.New("jwt secret not initialized")
+	}
+	claims := &CFClaims{}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+		return jwtSecret, nil
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(CFIssuer), jwt.WithAudience(CFAudience), jwt.WithExpirationRequired())
+	if err != nil {
+		return nil, err
+	}
+	if !token.Valid || claims.Subject == "" {
+		return nil, errors.New("invalid token")
+	}
+	return claims, nil
 }

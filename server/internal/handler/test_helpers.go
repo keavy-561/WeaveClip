@@ -51,6 +51,20 @@ func (r *fakeUserRepo) GetByID(id uint) (*model.User, error) {
 	return nil, nil
 }
 
+func (r *fakeUserRepo) GetByCFSub(sub string) (*model.User, error) {
+	for _, u := range r.users {
+		if u.CFSub == sub {
+			return u, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *fakeUserRepo) Update(user *model.User) error {
+	r.users[user.Email] = user
+	return nil
+}
+
 func setupAuth(t *testing.T) *AuthHandler {
 	t.Helper()
 	middleware.InitJWT("test_secret", 0)

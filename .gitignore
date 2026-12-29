@@ -35,3 +35,7 @@ temp_*.png
 
 # Mock storage runtime artifacts
 server/.mock-storage/
+
+# Cloudflare Workers local state & secrets
+auth-worker/.dev.vars
+auth-worker/.wrangler/
