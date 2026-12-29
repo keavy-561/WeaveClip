@@ -35,7 +35,7 @@ const AssistantMessage = () => (
   <MessagePrimitive.Root className="mb-4 flex flex-col items-start animate-fade-up">
     <div className="flex items-center gap-1.5 pl-0.5 text-[11px] font-medium text-[#C7BFFF]">
       <Bot size={12} className="text-weave-ai" />
-      织剪 AI
+      Weave AI
     </div>
     <div className="mt-1.5 w-full max-w-[96%]">
       <MessagePrimitive.Content
@@ -135,7 +135,7 @@ function ThreadInner() {
           <div className="mb-4 flex flex-col items-start">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#C7BFFF]">
               <Bot size={12} className="text-weave-ai" />
-              织剪 AI
+              Weave AI
             </div>
             <p className="mt-1.5 rounded-2xl rounded-tl-sm border border-weave-line bg-weave-elev px-3 py-2.5 text-[12.5px] leading-[1.68] text-[#D8DBE3]">
               {t('editor.proposal.welcome')}

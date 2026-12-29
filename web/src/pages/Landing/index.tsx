@@ -47,7 +47,7 @@ export function LandingPage() {
   const [authed, setAuthed] = useState(false);
   const [step, setStep] = useState(0);
 
-  useLightPageTheme('WeaveClip 织剪 — 一句话，让 AI 帮你把视频剪完', { smoothScroll: true });
+  useLightPageTheme('Weave — 一句话，Bot帮你剪视频！', { smoothScroll: true });
 
   useEffect(() => {
     try {
@@ -153,67 +153,28 @@ export function LandingPage() {
 
   return (
     <div className="wc-landing min-h-screen" data-testid="landing-page">
-      {/* ── 悬浮导航 ─────────────────────────────────────────── */}
+      {/* ── 极简顶栏：左侧品牌，右侧两个 BoardUI 原生按钮（参考 lumibot） ── */}
       <header
         className={cn(
-          'fixed inset-x-0 top-0 z-50 transition-all duration-300',
-          scrolled
-            ? 'border-b border-black/5 bg-white/85 text-[#101828] shadow-[0_8px_30px_-18px_rgba(16,24,40,0.35)] backdrop-blur-xl'
-            : 'border-b border-transparent bg-transparent text-white',
+          'fixed inset-x-0 top-0 z-50 transition-colors duration-200',
+          scrolled ? 'bg-white/90 shadow-sm backdrop-blur' : 'bg-transparent',
         )}
       >
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
-          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="cursor-pointer" aria-label="WeaveClip">
-            <LandingWordmark tone={scrolled ? 'dark' : 'light'} markSize={30} />
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 sm:px-10">
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="inline-flex items-center gap-2.5 cursor-pointer"
+            aria-label="Weave"
+          >
+            <LandingMark size={28} />
+            <span className={cn('text-[19px] font-bold tracking-tight', scrolled ? 'text-[#101828]' : 'text-white')}>
+              Weave
+            </span>
           </button>
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Landing navigation">
-            {[
-              { href: '#features', label: t('landing.nav.features') },
-              { href: '#workflow', label: t('landing.nav.workflow') },
-              { href: '#capabilities', label: t('landing.nav.capabilities') },
-              { href: '#demo', label: t('landing.nav.demo') },
-              { href: '/download', label: t('landing.nav.download') },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
-                  scrolled ? 'text-[#475467] hover:bg-black/5 hover:text-[#101828]' : 'text-white/75 hover:bg-white/10 hover:text-white',
-                )}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={toggleLang}
-              data-testid="landing-lang-toggle"
-              className={cn(
-                'flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer',
-                scrolled
-                  ? 'border border-black/10 bg-white text-[#344054] hover:bg-[#f8fafc]'
-                  : 'border border-white/20 bg-white/10 text-white/90 backdrop-blur hover:bg-white/20',
-              )}
-            >
-              <Globe size={13} />
-              {isZh ? 'EN' : '中文'}
-            </button>
-            <ButtonLink
-              href="#features"
-              variant="secondary"
-              size="medium"
-              className={cn(
-                'hidden h-9 rounded-full border-0 px-4 text-sm font-semibold shadow-sm sm:inline-flex',
-                scrolled
-                  ? 'bg-white text-[#101828] hover:bg-[#f2f4f7]'
-                  : 'bg-white text-[#101828] hover:bg-white/90',
-              )}
-            >
+          <div className="flex items-center gap-3">
+            <ButtonLink href="#features" variant="secondary" size="medium">
               {t('landing.nav.learn')}
             </ButtonLink>
             <Button
@@ -221,7 +182,6 @@ export function LandingPage() {
               size="medium"
               onClick={() => navigate(authed ? '/app' : '/login')}
               data-testid="landing-login-btn"
-              className="h-9 rounded-full px-4 text-sm font-semibold shadow-[0_6px_20px_-6px_rgba(21,93,252,0.65)]"
             >
               {authed ? t('landing.nav.enterApp') : t('landing.nav.login')}
             </Button>
@@ -229,58 +189,35 @@ export function LandingPage() {
         </div>
       </header>
 
-      {/* ── Hero ─────────────────────────────────────────────── */}
-      <section className="relative flex min-h-svh flex-col overflow-hidden bg-[#07090d] text-white">
+      {/* ── Hero：模糊产品背景 + 一行主标题 + 两个 BoardUI 原生按钮 ── */}
+      <section className="relative flex min-h-svh flex-col overflow-hidden bg-[#1c1e22] text-white">
         <img
           src="/images/landing/ui-editor.jpg"
           alt=""
           aria-hidden
-          className="wc-hero-bg pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-55 blur-[3px] select-none"
+          className="wc-hero-bg pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-65 blur-[8px] select-none"
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/80 via-black/55 to-[#07090d]" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(55%_50%_at_50%_38%,rgba(21,93,252,0.28),transparent_70%)]" />
-        <div className="wc-hero-grid pointer-events-none absolute inset-0 opacity-70" />
+        <div className="pointer-events-none absolute inset-0 bg-black/40" />
 
-        <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-6 pb-28 pt-32 text-center">
-          <div className="wc-fade-up">
-            <LandingMark size={84} className="mx-auto drop-shadow-[0_18px_40px_rgba(21,93,252,0.45)]" />
-          </div>
-          <p className="wc-fade-up wc-fade-up-delay-1 mt-7 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-4 py-1.5 text-xs font-medium tracking-wide text-white/80 backdrop-blur">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#5B9BFF]" />
-            {t('landing.hero.badge')}
-          </p>
-          <h1 className="wc-fade-up wc-fade-up-delay-1 mt-6 text-4xl font-bold leading-[1.1] tracking-tight sm:text-6xl lg:text-7xl">
+        <div className="relative z-10 mx-auto flex w-full flex-1 flex-col items-center justify-center px-6 pb-24 pt-24 text-center">
+          <h1 className="wc-fade-up text-balance text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-[44px]">
             {t('landing.hero.title1')}
-            <br />
+            {isZh ? '' : ' '}
             {t('landing.hero.title2')}
           </h1>
-          <p className="wc-fade-up wc-fade-up-delay-2 mt-6 max-w-2xl text-base leading-relaxed text-white/70 sm:text-lg">
-            {t('landing.hero.sub')}
-          </p>
-          <div className="wc-fade-up wc-fade-up-delay-3 mt-9 flex flex-col items-center gap-3 sm:flex-row">
-            <Button
-              variant="primary"
-              onClick={goStart}
-              data-testid="landing-hero-cta"
-              leadingIcon={Sparkles}
-              className="h-12 rounded-full px-8 text-[15px] font-semibold shadow-[0_14px_40px_-10px_rgba(21,93,252,0.75)]"
-            >
+          <div className="wc-fade-up wc-fade-up-delay-1 mt-10 flex flex-wrap items-center justify-center gap-3">
+            <Button variant="primary" size="medium" onClick={goStart} data-testid="landing-hero-cta">
               {authed ? t('landing.nav.enterApp') : t('landing.hero.primary')}
             </Button>
-            <ButtonLink
-              href="#features"
-              variant="secondary"
-              className="h-12 rounded-full border-0 bg-white px-8 text-[15px] font-semibold text-[#101828] shadow-lg hover:bg-white/90"
-            >
+            <ButtonLink href="#features" variant="secondary" size="medium">
               {t('landing.hero.secondary')}
             </ButtonLink>
           </div>
-          <p className="wc-fade-up wc-fade-up-delay-3 mt-5 text-xs text-white/50">{t('landing.hero.note')}</p>
         </div>
 
         <a
           href="#features"
-          className="wc-scroll-dot absolute bottom-7 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-1 text-xs tracking-wide text-white/60 hover:text-white"
+          className="wc-scroll-dot absolute bottom-7 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-1 text-xs text-white/70 hover:text-white"
         >
           {t('landing.hero.scroll')}
           <ChevronDown size={16} />
@@ -536,7 +473,7 @@ export function LandingPage() {
                 <li><a href="#features" className="hover:text-[#155dfc]">{t('landing.nav.features')}</a></li>
                 <li><a href="#workflow" className="hover:text-[#155dfc]">{t('landing.nav.workflow')}</a></li>
                 <li><a href="#capabilities" className="hover:text-[#155dfc]">{t('landing.nav.capabilities')}</a></li>
-                <li><a href="/login" className="hover:text-[#155dfc]">{t('landing.nav.login')}</a></li>
+                <li><a href="/download" className="hover:text-[#155dfc]">{t('landing.nav.download')}</a></li>
               </ul>
             </div>
             <div>
@@ -582,10 +519,15 @@ export function LandingPage() {
           </div>
 
           <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-[#eef0f4] pt-6 text-xs text-[#98a2b3] sm:flex-row">
-            <span>© 2026 WeaveClip · {t('landing.footer.builtWith')}</span>
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles size={12} className="text-[#155dfc]" />
-              {t('landing.footer.trademark')}
+            <span>© 2026 Weave · {t('landing.footer.builtWith')}</span>
+            <span className="flex items-center gap-3">
+              <Button variant="secondary" size="small" onClick={toggleLang} data-testid="landing-lang-toggle">
+                {isZh ? 'English' : '中文'}
+              </Button>
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles size={12} className="text-[#155dfc]" />
+                {t('landing.footer.trademark')}
+              </span>
             </span>
           </div>
         </div>

@@ -70,11 +70,11 @@ describe('Official landing page', () => {
     render(<LandingPage />);
     const page = () => screen.getByTestId('landing-page').textContent || '';
     const startedInZh = page().includes('一句话，');
-    expect(startedInZh || page().includes('Say it in one line.')).toBe(true);
+    expect(startedInZh || page().includes('One line,')).toBe(true);
 
     fireEvent.click(screen.getByTestId('landing-lang-toggle'));
     await waitFor(() => {
-      if (startedInZh) expect(page()).toContain('Say it in one line.');
+      if (startedInZh) expect(page()).toContain('One line,');
       else expect(page()).toContain('一句话，');
     });
   });

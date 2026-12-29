@@ -163,7 +163,7 @@ export function PreviewStage() {
           {/* Top overlay info */}
           <div className="absolute left-4 top-3.5 flex items-center gap-2 text-[11px] font-medium text-white/85">
             <span className="rounded bg-black/55 px-2 py-0.5 backdrop-blur-sm">{getAssetName(assets, activeMainClip?.assetId)}</span>
-            <span className="rounded bg-weave-ai/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">AI 织剪</span>
+            <span className="rounded bg-weave-ai/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">AI 剪辑</span>
           </div>
 
           {/* PiP overlays（与 FFmpeg overlay 默认几何公式一致：24% 基准宽 + scale，默认右上/左上交替，posX/posY 像素偏移） */}

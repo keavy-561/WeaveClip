@@ -49,7 +49,7 @@
     "emptyDrafts": "No cloud drafts yet — create your first AI video",
     "retry": "Retry",
     "draftsLoadFailed": "Failed to load drafts",
-    "webDemoBanner": "You are using the WeaveClip web demo: drafts, timeline editing, preview, AI chat demo and light WebM export are included. Real uploads, LLM / Whisper and FFmpeg rendering are available in the desktop app."
+    "webDemoBanner": "You are using the Weave web demo: drafts, timeline editing, preview, AI chat demo and light WebM export are included. Real uploads, LLM / Whisper and FFmpeg rendering are available in the desktop app."
   },
   "create": {
     "badge": "AI Creation Wizard",
@@ -253,14 +253,14 @@
       "savingTimeline": "Saving latest timeline…",
       "timelineSaveFailed": "Failed to save timeline before export",
       "wsMode": "WebSocket live progress (HTTP fallback)",
-      "lightNotice": "Light web-demo export: frames are drawn on a Canvas in your browser and recorded to WebM (first 12 seconds only), with a \"WeaveClip Web Demo\" watermark and no audio track. Use the desktop app for full formats and audio/video compositing.",
+      "lightNotice": "Light web-demo export: frames are drawn on a Canvas in your browser and recorded to WebM (first 12 seconds only), with a \"Weave Web Demo\" watermark and no audio track. Use the desktop app for full formats and audio/video compositing.",
       "lightFormatHint": "The web demo exports WebM only; MP4 / MOV are provided by FFmpeg on desktop.",
       "lightStart": "Start light export (WebM)",
       "lightRendering": "Recording frames in your browser…",
       "lightDownload": "Download WebM demo video",
       "lightUnsupported": "This browser cannot record Canvas. Please use the latest Chrome or Edge.",
       "lightFailed": "Light export failed. Please retry or switch browsers.",
-      "lightWatermark": "WeaveClip Web Demo"
+      "lightWatermark": "Weave Web Demo"
     },
     "brand": {
       "title": "Brand Kit",
@@ -305,16 +305,16 @@
     }
   },
   "login": {
-    "pageTitle": "Sign in · WeaveClip",
+    "pageTitle": "Sign in · Weave",
     "panelEyebrow": "AI video editing workspace",
     "panelTitle": "Say it in one line. Let AI finish your video.",
-    "panelDesc": "WeaveClip is an AI editing workspace built for CapCut-style creation. The website and the app share one identity.",
+    "panelDesc": "Weave is an AI editing workspace built for CapCut-style creation. The website and the app share one identity.",
     "panelPoint1": "One identity across the website and the app, with shared sign-in",
     "panelPoint2": "Google sign-in is now open — start creating with one account",
     "panelPoint3": "One-click demo account with timeline, AI chat and light export",
     "panelFootnote": "Unified identity · Cloudflare Workers + D1",
     "backHome": "Back to home",
-    "title": "Sign in to WeaveClip",
+    "title": "Sign in to Weave",
     "sub": "Continue with your Google account — an account is created on first sign-in.",
     "googleBtn": "Continue with Google",
     "googleNotConfigured": "Continue with Google · Not configured",
@@ -345,23 +345,23 @@
       "demo": "Try it",
       "login": "Sign in / Sign up",
       "enterApp": "Open workspace",
-      "learn": "Explore features",
+      "learn": "Meet Weave",
       "download": "Download"
     },
     "hero": {
       "badge": "AI-native video editing workspace · Google sign-in now open",
-      "title1": "Say it in one line.",
-      "title2": "Let AI cut your video for you.",
-      "sub": "WeaveClip is an AI editing workspace built for fast, CapCut-style creation: chat-driven edits, smart captions, highlight picks and one-click drafts — every action lands on a visual timeline you can refine anytime.",
+      "title1": "One line,",
+      "title2": "the bot cuts your video!",
+      "sub": "Weave is an AI editing workspace built for fast, CapCut-style creation: chat-driven edits, smart captions, highlight picks and one-click drafts — every action lands on a visual timeline you can refine anytime.",
       "primary": "Start creating for free",
       "secondary": "See features",
       "note": "One-click demo account · Google sign-in is the only open method",
       "scroll": "Scroll down"
     },
     "intro": {
-      "eyebrow": "Meet WeaveClip",
+      "eyebrow": "Meet Weave",
       "title": "An editing suite in your browser, with AI right beside you",
-      "desc": "From outline generation and chat-based revisions to multi-track compositing and export, WeaveClip folds post-production into one clear workflow.",
+      "desc": "From outline generation and chat-based revisions to multi-track compositing and export, Weave folds post-production into one clear workflow.",
       "tag1Title": "Chat-driven editing",
       "tag1Desc": "Describe the change; AI edits the timeline",
       "tag2Title": "Visual multi-track",
@@ -370,7 +370,7 @@
       "tag3Desc": "FFmpeg + Whisper, self-hostable backend",
       "caption": "captured with the demo account",
       "captionFull": "Screenshots captured with the demo account; all content is demo data",
-      "imageAlt": "WeaveClip editor interface"
+      "imageAlt": "Weave editor interface"
     },
     "features": {
       "f1Title": "Chat-driven editing",
@@ -395,13 +395,13 @@
       "desc": "Every generated step is visible and editable — no hopping between apps.",
       "s1Title": "Create a project",
       "s1Desc": "Enter a topic, pick aspect ratio and duration; AI drafts the shot outline and parameters.",
-      "s1Alt": "WeaveClip new project screen",
+      "s1Alt": "Weave new project screen",
       "s2Title": "Refine with AI",
       "s2Desc": "Chat with AI on the timeline: add captions, swap clips, tune transitions and color.",
-      "s2Alt": "WeaveClip editor screen",
+      "s2Alt": "Weave editor screen",
       "s3Title": "Compose & export",
       "s3Desc": "Preview, confirm and render in one click, track progress live and download the final video.",
-      "s3Alt": "WeaveClip export screen",
+      "s3Alt": "Weave export screen",
       "caption": "Screenshots captured with the demo account; all content is demo data"
     },
     "capabilities": {
@@ -428,7 +428,7 @@
     },
     "demo": {
       "eyebrow": "Get started",
-      "title": "Open WeaveClip and cut your first video now",
+      "title": "Open Weave and cut your first video now",
       "desc": "Sign in on the website to enter the web demo: drafts, timeline editing, preview, AI chat and light export work out of the box. Real uploads, LLMs and FFmpeg rendering are provided in the desktop app.",
       "note": "The demo account works immediately — no email or password needed",
       "primary": "Sign in / Use demo account",
@@ -436,7 +436,7 @@
     },
     "footer": {
       "slogan": "Say it in one line. Let AI finish your video.",
-      "desc": "WeaveClip is an open-source AI video editing workspace built around the core CapCut-style creation flow.",
+      "desc": "Weave is an open-source AI video editing workspace built around the core CapCut-style creation flow.",
       "colProduct": "Product",
       "colResources": "Resources",
       "colAccount": "Account",
@@ -449,7 +449,7 @@
       "linkDesktop": "Download desktop app",
       "linkEmail": "Email code (coming soon)",
       "builtWith": "Interface built on BoardUI templates",
-      "trademark": "WeaveClip · Open source MIT",
+      "trademark": "Weave · Open source MIT",
       "linkPrivacy": "Privacy Policy",
       "linkTerms": "Terms of Service"
     },
@@ -495,7 +495,7 @@
       "meta": {
         "title": "Privacy Policy",
         "updated": "2026-12-29",
-        "intro": "WeaveClip (\"we\", \"us\") respects your privacy. This policy explains what we collect when providing the website, web demo and desktop client, why we collect it, how long we keep it, and what rights you have."
+        "intro": "Weave (\"we\", \"us\") respects your privacy. This policy explains what we collect when providing the website, web demo and desktop client, why we collect it, how long we keep it, and what rights you have."
       },
       "sections": [
         {
@@ -562,13 +562,13 @@
       "meta": {
         "title": "Terms of Service",
         "updated": "2026-12-29",
-        "intro": "By using the WeaveClip website, web demo, desktop client and account service (together, the \"Service\"), you agree to these terms. If you do not agree, please stop using the Service."
+        "intro": "By using the Weave website, web demo, desktop client and account service (together, the \"Service\"), you agree to these terms. If you do not agree, please stop using the Service."
       },
       "sections": [
         {
           "h": "About the Service",
           "p": [
-            "WeaveClip is an open-source AI video editing workspace consisting of a website, a web demo and a desktop client. The desktop core is released under the MIT License and may be used, modified and redistributed within its terms.",
+            "Weave is an open-source AI video editing workspace consisting of a website, a web demo and a desktop client. The desktop core is released under the MIT License and may be used, modified and redistributed within its terms.",
             "The web demo provides a limited demonstration and does not represent the full capabilities of the desktop client."
           ]
         },

@@ -231,7 +231,7 @@ export function LoginPage() {
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#070b14]/70 via-[#070b14]/55 to-[#070b14]/95" />
         <div className="pointer-events-none absolute -left-24 top-1/3 h-[420px] w-[420px] rounded-full bg-[#155dfc]/35 blur-[120px]" />
 
-        <Link to="/" className="relative z-10 inline-flex w-fit items-center" aria-label="WeaveClip 官网">
+        <Link to="/" className="relative z-10 inline-flex w-fit items-center" aria-label="Weave 官网">
           <LandingWordmark tone="light" markSize={32} />
         </Link>
 
@@ -284,7 +284,7 @@ export function LoginPage() {
 
         <div className="w-full max-w-[400px]">
           <div className="mb-8 flex items-center justify-between lg:hidden">
-            <Link to="/" aria-label="WeaveClip 官网">
+            <Link to="/" aria-label="Weave 官网">
               <LandingWordmark markSize={28} />
             </Link>
           </div>
