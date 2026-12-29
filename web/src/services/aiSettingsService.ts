@@ -20,7 +20,7 @@ export const DEFAULT_AI_SETTINGS: Omit<AISettings, 'apiKey'> = {
 export const aiSettingsService = {
   async get(): Promise<AISettings> {
     const { data } = await api.get<AISettings>('/settings/ai');
-    return { ...DEFAULT_AI_SETTINGS, apiKey: '', ...data };
+    return { kind: data.kind ?? DEFAULT_AI_SETTINGS.kind, baseUrl: data.baseUrl ?? '', model: data.model ?? '', apiKey: data.apiKey ?? '' };
   },
   async save(input: AISettings): Promise<AISettings> {
     const payload = {
@@ -30,6 +30,6 @@ export const aiSettingsService = {
       model: input.model?.trim() ?? '',
     };
     const { data } = await api.put<AISettings>('/settings/ai', payload);
-    return { ...input, apiKey: '', ...data };
+    return { kind: data.kind ?? input.kind, baseUrl: data.baseUrl ?? input.baseUrl, model: data.model ?? input.model, apiKey: data.apiKey ?? '' };
   },
 };

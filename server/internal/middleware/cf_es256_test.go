@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"encoding/base64"
 	"encoding/json"
@@ -50,7 +51,7 @@ func TestParseCFToken_ES256_StaticPublicKey(t *testing.T) {
 	if err := InitCFAuth(pub, "", true); err != nil {
 		t.Fatalf("InitCFAuth: %v", err)
 	}
-	claims, err := ParseCFTokenContext(t.Context(), tok)
+	claims, err := ParseCFTokenContext(context.Background(), tok)
 	if err != nil {
 		t.Fatalf("ParseCFTokenContext: %v", err)
 	}
@@ -73,7 +74,7 @@ func TestParseCFToken_ES256_RejectsHS256WhenFallbackForbidden(t *testing.T) {
 		Issuer: CFIssuer, Audience: jwt.ClaimStrings{CFAudience}, Subject: "usr_1", ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 	}})
 	hsToken, _ := hs.SignedString(jwtSecret)
-	if _, err := ParseCFTokenContext(t.Context(), hsToken); err == nil {
+	if _, err := ParseCFTokenContext(context.Background(), hsToken); err == nil {
 		t.Fatal("expected HS256 token to be rejected when fallback is forbidden")
 	}
 }
@@ -99,7 +100,7 @@ func TestParseCFToken_ES256_JWKS(t *testing.T) {
 	if err := InitCFAuth("", srv.URL+"/v1/auth/keys", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ParseCFTokenContext(t.Context(), tok); err != nil {
+	if _, err := ParseCFTokenContext(context.Background(), tok); err != nil {
 		t.Fatalf("JWKS verification failed: %v", err)
 	}
 }
@@ -117,7 +118,7 @@ func TestParseCFToken_ES256_TamperedFails(t *testing.T) {
 	m["sub"] = "usr_evil"
 	payload2, _ := json.Marshal(m)
 	forged := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload2) + "." + parts[2]
-	if _, err := ParseCFTokenContext(t.Context(), forged); err == nil {
+	if _, err := ParseCFTokenContext(context.Background(), forged); err == nil {
 		t.Fatal("expected tampered token to fail")
 	}
 	_ = big.NewInt(0)
