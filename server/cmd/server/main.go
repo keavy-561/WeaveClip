@@ -17,6 +17,8 @@ import (
 	"github.com/weaveclip/server/internal/ai"
 	"github.com/weaveclip/server/internal/config"
 	"github.com/weaveclip/server/internal/database"
+	"gorm.io/gorm"
+
 	"github.com/weaveclip/server/internal/handler"
 	"github.com/weaveclip/server/internal/harness"
 	"github.com/weaveclip/server/internal/jobs"
@@ -212,7 +214,11 @@ func main() {
 		slog.Info("agent harness enabled for chat editing", "llm", agentLLM.Name())
 	}
 	chatService := service.NewChatServiceWithAgent(projectService, assetRepo, timelineService, editRepo, llmClient, agentLLM)
+	// BYOK：用户在设置里填入自己的模型密钥时，按用户解析 harness 模型（桌面端密钥只存本机）
+	aiSettings := service.NewAISettingsService(func() *gorm.DB { return db })
+	chatService.SetAgentLLMResolver(aiSettings.LLMFor)
 	chatHandler := handler.NewChatHandler(chatService)
+	aiSettingsHandler := handler.NewAISettingsHandler(aiSettings)
 
 	// 异步任务队列（B14/B15）：mock 模式内联执行，真实模式仅入队由 worker 消费
 	var taskQueue *queue.Queue
@@ -327,6 +333,11 @@ func main() {
 				aiRoutes.POST("/outline", aiHandler.Outline)
 			}
 			projects.POST("/:id/chat", chatHandler.Chat)
+			settings := auth.Group("/settings")
+			{
+				settings.GET("/ai", aiSettingsHandler.Get)
+				settings.PUT("/ai", aiSettingsHandler.Save)
+			}
 			projects.POST("/:id/analyze", analyzeHandler.Start)
 			projects.GET("/:id/analysis", analyzeHandler.Status)
 			projects.POST("/:id/render", renderHandler.Start)

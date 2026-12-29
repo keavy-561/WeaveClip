@@ -13,9 +13,9 @@ import (
 // 所有底层写入（含超时响应）都在同一把锁下串行，避免数据竞争。
 type timeoutWriter struct {
 	gin.ResponseWriter
-	mu        sync.Mutex
-	timedOut  bool
-	written   bool
+	mu       sync.Mutex
+	timedOut bool
+	written  bool
 }
 
 func (w *timeoutWriter) markWritten() {
@@ -68,9 +68,9 @@ func (w *timeoutWriter) writeTimeoutResponse() {
 }
 
 // timeoutExemptPrefixes 不受请求超时约束的路由（工单 WO8-12）：
-// - chat 为同步 LLM 长请求（可达分钟级），30s 即 504 但 handler 会继续执行完，
-//   副作用已发生而客户端以为失败重试 → 重复版本/重复调用；
-// - /ws/ 已 hijack 连接，对 hijacked ResponseWriter 写 504 只产生噪音。
+//   - chat 为同步 LLM 长请求（可达分钟级），30s 即 504 但 handler 会继续执行完，
+//     副作用已发生而客户端以为失败重试 → 重复版本/重复调用；
+//   - /ws/ 已 hijack 连接，对 hijacked ResponseWriter 写 504 只产生噪音。
 var timeoutExemptPrefixes = []string{
 	"/api/projects/:id/chat",
 	"/ws/",

@@ -27,12 +27,27 @@ type ChatService struct {
 	mockHeuristic bool
 	// agentLLM 非空时走 Agent Harness（tool calling 多轮），否则沿用一次性 JSON 输出链路
 	agentLLM harness.LLM
+	// agentResolver 按用户解析 BYOK 模型（优先于全局 agentLLM）
+	agentResolver func(userID uint) harness.LLM
 }
 
 // NewChatService 创建对话编辑服务。
 func NewChatService(projects ProjectFinder, assets repository.AssetRepository,
 	timelines *TimelineService, edits repository.EditRepository, llm ai.LLMClient) *ChatService {
 	return NewChatServiceWithAgent(projects, assets, timelines, edits, llm, nil)
+}
+
+// SetAgentLLMResolver 设置按用户解析模型的回调（桌面端 BYOK）。
+func (s *ChatService) SetAgentLLMResolver(fn func(userID uint) harness.LLM) { s.agentResolver = fn }
+
+// agentFor 返回本次对话应使用的 Agent 模型。
+func (s *ChatService) agentFor(userID uint) harness.LLM {
+	if s.agentResolver != nil {
+		if l := s.agentResolver(userID); l != nil {
+			return l
+		}
+	}
+	return s.agentLLM
 }
 
 // NewChatServiceWithAgent 额外注入支持 tool calling 的模型（internal/harness.LLM）；
@@ -108,17 +123,18 @@ func (s *ChatService) ChatStreamWithOptions(ctx context.Context, projectID, user
 		return nil, fmt.Errorf("stored timeline invalid: %w", err)
 	}
 
+	agentLLM := s.agentFor(userID)
 	var output *ai.ChatAgentOutput
-	if s.mockHeuristic && s.agentLLM == nil {
+	if s.mockHeuristic && agentLLM == nil {
 		output = heuristicChat(message, selectedClipID, &dsl, assets)
 		if onDelta != nil && output.Message != "" {
 			if dErr := onDelta(output.Message); dErr != nil {
 				return nil, dErr
 			}
 		}
-	} else if s.agentLLM != nil {
+	} else if agentLLM != nil {
 		// Agent Harness：工具内部已顺序应用并校验操作，dsl 即为最新时间线
-		agent, applied := NewHarnessAgent(HarnessAgentConfig{LLM: s.agentLLM}, &dsl, assets)
+		agent, applied := NewHarnessAgent(HarnessAgentConfig{LLM: agentLLM}, &dsl, assets)
 		output, err = runHarnessChat(ctx, agent, applied, message, selectedClipID, onDelta)
 		if err != nil {
 			return nil, err

@@ -154,6 +154,24 @@ VITE_WEB_DEMO=true" > .env.local && pnpm dev
 
 **代码来源**：harness 不是从零手搓——Agent 循环移植自 [earendil-works/pi](https://github.com/earendil-works/pi)（MIT），上下文归一化/压缩移植自 [openai/codex](https://github.com/openai/codex)（Apache-2.0），工具接口形态参考 [google/adk-go](https://github.com/google/adk-go)（Apache-2.0）。每个被移植文件头部均注明来源与许可证，完整清单与许可证全文见 [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)。
 
+### 🖥 单机 / 桌面端运行模式（Go 后端本地化）
+
+桌面客户端把 Go 后端作为本地服务随安装包一起装到用户电脑（`127.0.0.1`），不依赖任何服务器端组件：
+
+| 依赖 | 服务器模式 | 单机模式（`APP_ENV=desktop` 或 `DATABASE_DRIVER=sqlite`） |
+| --- | --- | --- |
+| 数据库 | PostgreSQL + 版本化 SQL 迁移 | **SQLite 单文件**（`DATABASE_SQLITE_PATH`，默认 `./data/weaveclip.db`），GORM AutoMigrate 建表，WAL + 单写连接 |
+| 任务队列 | Redis + Asynq（独立 worker 进程） | **进程内队列**：`REDIS_ADDR` 为空时 server 直接内联执行分析 / 渲染任务，无需 worker |
+| 对象存储 | MinIO / S3 预签名 | **本地磁盘**（`MOCK_STORAGE_DIR` 指向应用数据目录），MinIO 不可用时自动回退 |
+| 身份认证 | `AUTH_MODE=cloudflare`，公钥验签 | 同样走 Cloudflare 统一认证，但**只内置公钥**（`CF_AUTH_PUBLIC_KEY_PEM`），`APP_ENV=desktop` 下禁止 HS256 回退 |
+| AI 模型 | 服务器环境变量 | **用户自定义 API（BYOK）**：`GET/PUT /api/settings/ai` 保存 OpenAI 兼容 / Anthropic 的 `baseUrl` / `apiKey` / `model`，密钥只存本机 SQLite，接口返回时脱敏 |
+
+```bash
+# 本机以单机模式启动后端（无需 Docker / Postgres / Redis）
+cd server && APP_ENV=desktop go run ./cmd/server
+# 桌面端通过 sidecar 方式启动同一二进制，详见 desktop/README.md
+```
+
 ### 🚀 快速开始
 
 > 要求：**Node.js 20+** 与 **pnpm 9**（仓库已通过 `packageManager: pnpm@9.15.9` 锁定版本，运行 `corepack enable` 即可）。

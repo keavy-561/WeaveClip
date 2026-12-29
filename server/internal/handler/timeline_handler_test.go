@@ -13,6 +13,7 @@ import (
 	"github.com/weaveclip/server/internal/repository"
 	"github.com/weaveclip/server/internal/service"
 )
+
 func setupTimeline(t *testing.T) *TimelineHandler {
 	t.Helper()
 	gin.SetMode(gin.TestMode)

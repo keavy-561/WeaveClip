@@ -30,10 +30,10 @@ func NewPipeline(llm LLMClient) *Pipeline {
 
 // GenerateResult 一次生成的产物。
 type GenerateResult struct {
-	Intent   *Intent
-	Plan     *Plan
-	DSL      *DSLTimeline
-	DSLRaw   json.RawMessage
+	Intent *Intent
+	Plan   *Plan
+	DSL    *DSLTimeline
+	DSLRaw json.RawMessage
 }
 
 // Run 执行完整管线。

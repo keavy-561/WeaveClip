@@ -81,7 +81,12 @@ func (r *gormAssetRepo) UpdateAnalysis(assetID uint, analysis []byte) error {
 func (r *gormAssetRepo) MergeAnalysis(assetID uint, patch map[string]any) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var asset model.Asset
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&asset, assetID).Error; err != nil {
+		// SQLite 不支持 SELECT ... FOR UPDATE；单机模式下事务本身已串行化
+		query := tx
+		if tx.Dialector.Name() != "sqlite" {
+			query = tx.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		if err := query.First(&asset, assetID).Error; err != nil {
 			return err
 		}
 		merged := map[string]any{}

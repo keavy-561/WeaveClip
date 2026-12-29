@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"gorm.io/driver/postgres"
+	"github.com/glebarez/sqlite"
+	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -25,7 +27,10 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		return nil, nil
 	}
 
-	db, err := gorm.Open(postgres.Open(cfg.DSN()), &gorm.Config{
+	if cfg.Database.Driver == "sqlite" {
+		return connectSQLite(cfg)
+	}
+	db, err := gorm.Open(gormpostgres.Open(cfg.DSN()), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Warn),
 	})
 	if err != nil {
@@ -98,7 +103,11 @@ func MustConnectWithOptions(cfg *config.Config, migrate bool) *gorm.DB {
 		slog.Warn("MOCK_MODE enabled, skipping database connection")
 		return nil
 	}
-	db, err := gorm.Open(postgres.Open(cfg.DSN()), &gorm.Config{
+	if cfg.Database.Driver == "sqlite" {
+		// SQLite 的 AutoMigrate 幂等且无并发目录表冲突，直接走完整连接
+		return MustConnectWithOptions(cfg, true)
+	}
+	db, err := gorm.Open(gormpostgres.Open(cfg.DSN()), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Warn),
 	})
 	if err != nil {
@@ -132,4 +141,49 @@ func MockProjects() []model.Project {
 		{ID: 2, Name: "Product Teaser", UserID: 1, Status: "draft", Duration: 30, AspectRatio: "16:9", Style: "cinematic", CreatedAt: now.Add(-24 * time.Hour), UpdatedAt: now.Add(-24 * time.Hour)},
 		{ID: 3, Name: "Beach Day Reel", UserID: 1, Status: "ready", Duration: 60, AspectRatio: "9:16", Style: "minimal", CreatedAt: now.Add(-96 * time.Hour), UpdatedAt: now.Add(-90 * time.Hour)},
 	}
+}
+
+// connectSQLite 单机 / 桌面端模式：零外部依赖，数据库为一个文件（默认 ./data/weaveclip.db）。
+// PostgreSQL 迁移脚本含有 PG 专属语法，这里改为 GORM AutoMigrate 建表；模型变更时直接改 struct 即可。
+func connectSQLite(cfg *config.Config) (*gorm.DB, error) {
+	path := cfg.Database.SQLitePath
+	if path == "" {
+		path = "./data/weaveclip.db"
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("sqlite mkdir: %w", err)
+		}
+	}
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Warn)})
+	if err != nil {
+		return nil, fmt.Errorf("sqlite open failed: %w", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	// SQLite 写入是库级锁：单连接避免 "database is locked"
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetConnMaxIdleTime(10 * time.Minute)
+	for _, pragma := range []string{"PRAGMA journal_mode = WAL", "PRAGMA busy_timeout = 5000", "PRAGMA foreign_keys = ON"} {
+		if err := db.Exec(pragma).Error; err != nil {
+			return nil, fmt.Errorf("sqlite pragma: %w", err)
+		}
+	}
+	if err := autoMigrateSQLite(db); err != nil {
+		return nil, fmt.Errorf("sqlite automigrate: %w", err)
+	}
+	slog.Info("database connected", "driver", "sqlite", "path", path)
+	return db, nil
+}
+
+// SQLiteModels 单机模式需要建表的模型清单（新增模型时同步追加）。
+var SQLiteModels = []any{
+	&model.User{}, &model.Project{}, &model.Asset{}, &model.Timeline{},
+	&model.Edit{}, &model.Generation{}, &model.Render{}, &model.TaskResult{}, &model.AISetting{},
+}
+
+func autoMigrateSQLite(db *gorm.DB) error {
+	return db.AutoMigrate(SQLiteModels...)
 }

@@ -37,6 +37,9 @@ type Config struct {
 		Password string `yaml:"password"`
 		DBName   string `yaml:"dbname"`
 		SSLMode  string `yaml:"sslmode"`
+		// Driver: postgres（默认，服务器）| sqlite（桌面端 / 单机，无需外部服务）
+		Driver     string `yaml:"driver"`
+		SQLitePath string `yaml:"sqlite_path"`
 	} `yaml:"database"`
 
 	Redis struct {
@@ -118,6 +121,16 @@ func overrideFromEnv(cfg *Config) {
 		if _, err := fmt.Sscanf(v, "%d", &cfg.Server.Port); err != nil {
 			fmt.Printf("invalid SERVER_PORT %q: %v\n", v, err)
 		}
+	}
+	if v := os.Getenv("DATABASE_DRIVER"); v != "" {
+		cfg.Database.Driver = strings.ToLower(v)
+	}
+	if v := os.Getenv("DATABASE_SQLITE_PATH"); v != "" {
+		cfg.Database.SQLitePath = v
+	}
+	// 桌面端 / 单机模式：默认 SQLite，无需 Postgres / Redis / MinIO
+	if strings.EqualFold(os.Getenv("APP_ENV"), "desktop") && cfg.Database.Driver == "" {
+		cfg.Database.Driver = "sqlite"
 	}
 	if v := os.Getenv("DATABASE_HOST"); v != "" {
 		cfg.Database.Host = v
