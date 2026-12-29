@@ -18,6 +18,7 @@ import (
 	"github.com/weaveclip/server/internal/config"
 	"github.com/weaveclip/server/internal/database"
 	"github.com/weaveclip/server/internal/handler"
+	"github.com/weaveclip/server/internal/harness"
 	"github.com/weaveclip/server/internal/jobs"
 	"github.com/weaveclip/server/internal/media"
 	"github.com/weaveclip/server/internal/middleware"
@@ -204,7 +205,13 @@ func main() {
 	} else {
 		editRepo = repository.NewMockEditRepo()
 	}
-	chatService := service.NewChatService(projectService, assetRepo, timelineService, editRepo, llmClient)
+	// Agent Harness：配置了 OPENAI/ANTHROPIC 密钥（或用户自定义 BYOK）时，对话编辑走 tool calling 多轮；
+	// 未配置时 llmClient 为 MockLLM，沿用启发式链路。
+	agentLLM := harness.FromEnv()
+	if agentLLM != nil {
+		slog.Info("agent harness enabled for chat editing", "llm", agentLLM.Name())
+	}
+	chatService := service.NewChatServiceWithAgent(projectService, assetRepo, timelineService, editRepo, llmClient, agentLLM)
 	chatHandler := handler.NewChatHandler(chatService)
 
 	// 异步任务队列（B14/B15）：mock 模式内联执行，真实模式仅入队由 worker 消费

@@ -107,8 +107,8 @@ flowchart LR
 | --- | --- |
 | **官网首页 `/`** | 参考 ai4picture.gemmae.dev 的深色沉浸 Hero + 白色内容区视觉：悬浮玻璃导航、蓝 `#155dfc` / 白色胶囊按钮、特性三列标签、浏览器框大图、六项能力卡片、三步工作流截图切换、模型 / 工具 / 基础设施 pill 矩阵、深色 CTA 与四栏页脚；中英双语一键切换；使用 BoardUI 原生 Button / ButtonLink 等组件（React Aria） |
 | **登录页 `/login`** | 浅色分栏设计（左侧品牌面板 + 右侧登录卡片）。**仅开放 Google 注册 / 登录与演示账号一键登录**：远程模式下用 Google Identity Services 官方按钮（`GET /v1/auth/config` 拉取 Client ID），演示账号一键签发 `role=demo` 会话；Apple / 邮箱验证码 / 微信入口保留但禁用并标注“即将开放”；接入 Cloudflare Turnstile 人机验证（失败自动重置） |
-| **统一身份认证微服务 `auth-worker/`** | Cloudflare Worker + D1，零运行时依赖（Web Crypto 实现 HS256 JWT）。Google ID Token 经 JWKS RS256 校验（`aud` / `iss` / `exp` / `nbf` / `email_verified`）；access 1h + refresh 30d（D1 落库、每次轮换、复用已撤销 token 吊销该用户全部会话）；Turnstile siteverify；Resend 6 位邮箱验证码（哈希含 pepper、10 分钟、5 次失败锁定、60s 冷却，默认关闭）；D1 原子计数 IP / 邮箱限流；CORS 白名单与 16KB 请求体限制。详见 [`auth-worker/README.md`](./auth-worker/README.md) |
-| **Go 后端验签桥接** | `AUTH_MODE=cloudflare` 时不再注册本地邮箱密码接口，`Auth()` / `WSQueryAuth()` 校验微服务 JWT（HS256、`iss=weaveclip-auth`、`aud=weaveclip`、必须含 `exp`），按 `cf_sub` 查找本地用户，不存在时按邮箱关联已有账号或新建（`role` 仅接受 `demo` / `user`），再映射为本地 `user_id`；`APP_ENV=prod` 强制要求 `AUTH_MODE=cloudflare`。本地开发保持 `AUTH_MODE=local` 兼容旧登录 |
+| **统一身份认证微服务 `auth-worker/`** | Cloudflare Worker + D1，零运行时依赖（Web Crypto 实现 JWT；生产推荐 `JWT_PRIVATE_KEY` 的 ES256 非对称签名，`GET /v1/auth/keys` 下发公钥，本地开发可回退 HS256）。Google ID Token 经 JWKS RS256 校验（`aud` / `iss` / `exp` / `nbf` / `email_verified`）；access 1h + refresh 30d（D1 落库、每次轮换、复用已撤销 token 吊销该用户全部会话）；Turnstile siteverify；Resend 6 位邮箱验证码（哈希含 pepper、10 分钟、5 次失败锁定、60s 冷却，默认关闭）；D1 原子计数 IP / 邮箱限流；CORS 白名单与 16KB 请求体限制。详见 [`auth-worker/README.md`](./auth-worker/README.md) |
+| **Go 后端验签桥接** | `AUTH_MODE=cloudflare` 时不再注册本地邮箱密码接口，`Auth()` / `WSQueryAuth()` 校验微服务 JWT（ES256 公钥 `CF_AUTH_PUBLIC_KEY_PEM` / JWKS `CF_AUTH_JWKS_URL`，桌面端禁止 HS256 回退；`iss=weaveclip-auth`、`aud=weaveclip`、必须含 `exp`），按 `cf_sub` 查找本地用户，不存在时按邮箱关联已有账号或新建（`role` 仅接受 `demo` / `user`），再映射为本地 `user_id`；`APP_ENV=prod` 强制要求 `AUTH_MODE=cloudflare`。本地开发保持 `AUTH_MODE=local` 兼容旧登录 |
 | **网页演示版 `VITE_WEB_DEMO=true`** | 官网登录后进入 `/app`：保留草稿箱、时间线编辑、预览、AI 对话演示与**轻量导出**（`utils/lightExport.ts`：Canvas 逐帧绘制 + MediaRecorder 录制 WebM，最长前 12 秒、带“WeaveClip 网页演示版”水印、不含音轨），顶部显示演示版提示条；真实素材上传、LLM / Whisper 与 FFmpeg 多封装渲染仍需 Go 后端 / 桌面端 |
 | **桌面端** | 规划中（Electron / Tauri 方案），当前仓库尚未包含桌面安装包；网页端业务逻辑与统一身份认证已按客户端也可复用的方式拆分 |
 
@@ -119,7 +119,8 @@ flowchart LR
 | `VITE_API_MODE` / `VITE_API_BASE_URL` | `web/.env.local` | `mock` 本地演示 / `real` 连接 Go 后端 |
 | `VITE_AUTH_API_BASE` | `web/.env.local` | 认证微服务地址（本地 `http://localhost:8787`，线上为 Worker 域名） |
 | `VITE_WEB_DEMO` | `web/.env.local` | `true` 开启网页演示版（强制演示数据 + 轻量 WebM 导出） |
-| `JWT_SECRET` | Worker secret + Go 环境变量 | **两端必须一致**，≥ 32 位随机串 |
+| `JWT_PRIVATE_KEY` | Worker secret | **推荐**：`node scripts/gen-keys.mjs` 生成的 ES256 私钥；公钥配到 Go / 桌面端 `CF_AUTH_PUBLIC_KEY_PEM` |
+| `JWT_SECRET` | Worker secret + Go 环境变量 | 仅 HS256 回退模式：两端一致，≥ 32 位随机串 |
 | `GOOGLE_CLIENT_ID` | Worker `[vars]` | Google OAuth Web Client ID（官网域名、`localhost:3000/4173` 加入 Authorized JavaScript origins） |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | Worker `[vars]` / secret | Cloudflare Turnstile 人机验证 |
 | `RESEND_API_KEY` / `RESEND_FROM` | Worker secrets | 邮箱验证码（`ENABLE_EMAIL_OTP=true` 后开放） |
@@ -137,6 +138,21 @@ cd web && echo "VITE_API_MODE=real
 VITE_AUTH_API_BASE=http://localhost:8787
 VITE_WEB_DEMO=true" > .env.local && pnpm dev
 ```
+
+### 🧩 AI Agent Harness（对话编辑的工具调用与上下文工程）
+
+`server/internal/harness/` 是对标现代 coding-agent harness（Codex / Claude Code / pi / grok-build 等）的 Go 实现，对话编辑 `/api/projects/:id/chat` 在配置了模型密钥后自动切换到该链路：
+
+| 模块 | 文件 | 说明 |
+| --- | --- | --- |
+| 工具注册 | `tool.go` | `Tool` 接口（名称 / 描述 / JSON Schema / `Execute`）、`Registry`、`ToolFunc`，工具 panic 自动恢复为错误结果 |
+| Agent 循环 | `agent.go` | 模型流式输出 → 解析 tool_calls → 顺序执行工具并回填 → 继续调用，直到无工具调用或 `MaxTurns`；事件：`agent_start / turn_start / text_delta / tool_execution_start|end / turn_end / agent_end / compaction / error` |
+| 上下文工程 | `context.go` | 工具调用/结果配对归一化、工具输出按字节预算中间截断、token 估算超阈值时生成 handoff summary 压缩历史 |
+| 模型适配 | `openai.go` / `anthropic.go` | 流式 tool calling（OpenAI `delta.tool_calls` 按 index 聚合；Anthropic `tool_use` + `input_json_delta`，`tool_result` 合并进 user 消息） |
+| BYOK | `byok.go` | 用户自定义模型服务（`AI_PROVIDER` + `OPENAI_*` / `ANTHROPIC_*`，OpenAI 兼容任意 `base_url`），密钥只在本机使用 |
+| 剪辑工具 | `service/chat_harness.go` | `timeline_get`、`assets_list`、`timeline_apply_operations`（复用 `ai.ApplyOperations` + 全量校验，非法操作不生效并返回原因） |
+
+**代码来源**：harness 不是从零手搓——Agent 循环移植自 [earendil-works/pi](https://github.com/earendil-works/pi)（MIT），上下文归一化/压缩移植自 [openai/codex](https://github.com/openai/codex)（Apache-2.0），工具接口形态参考 [google/adk-go](https://github.com/google/adk-go)（Apache-2.0）。每个被移植文件头部均注明来源与许可证，完整清单与许可证全文见 [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)。
 
 ### 🚀 快速开始
 
