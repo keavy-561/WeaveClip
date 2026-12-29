@@ -5,7 +5,7 @@ import { HomePage } from '@/pages/Home';
 import { CreatePage } from '@/pages/Create';
 import { EditorPage } from '@/pages/Editor';
 import { LoginPage } from '@/pages/Login';
-import { LandingPage } from '@/pages/Landing';
+import { LandingPage, DownloadPage, PrivacyPage, TermsPage } from '@/pages/Landing';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -17,6 +17,9 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/download" element={<DownloadPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route path="/app" element={<HomePage />} />
       <Route path="/projects" element={<HomePage />} />
       <Route path="/create" element={<CreatePage />} />

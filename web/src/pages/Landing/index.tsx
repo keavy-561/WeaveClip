@@ -28,6 +28,8 @@ import { Button, ButtonLink } from '@/components/base/buttons/button';
 import { LandingMark, LandingWordmark } from '@/components/LandingMark';
 import { cn } from '@/lib/utils';
 import './landing.css';
+export { PrivacyPage, TermsPage } from './LegalPage';
+export { DownloadPage } from './DownloadPage';
 
 const GITHUB_URL = 'https://github.com/keavy-561/WeaveClip';
 
@@ -171,6 +173,7 @@ export function LandingPage() {
               { href: '#workflow', label: t('landing.nav.workflow') },
               { href: '#capabilities', label: t('landing.nav.capabilities') },
               { href: '#demo', label: t('landing.nav.demo') },
+              { href: '/download', label: t('landing.nav.download') },
             ].map((item) => (
               <a
                 key={item.href}
@@ -561,6 +564,8 @@ export function LandingPage() {
                     {t('landing.footer.linkLicense')}
                   </a>
                 </li>
+                <li><a href="/privacy" className="hover:text-[#155dfc]">{t('landing.footer.linkPrivacy')}</a></li>
+                <li><a href="/terms" className="hover:text-[#155dfc]">{t('landing.footer.linkTerms')}</a></li>
               </ul>
             </div>
             <div>
@@ -570,7 +575,7 @@ export function LandingPage() {
               <ul className="mt-4 space-y-2.5 text-sm text-[#475467]">
                 <li><a href="/login" className="hover:text-[#155dfc]">{t('landing.footer.linkLogin')}</a></li>
                 <li><a href="/app" className="hover:text-[#155dfc]">{t('landing.footer.linkWorkspace')}</a></li>
-                <li className="text-[#98a2b3]">{t('landing.footer.linkDesktop')}</li>
+                <li><a href="/download" className="hover:text-[#155dfc]">{t('landing.footer.linkDesktop')}</a></li>
                 <li className="text-[#98a2b3]">{t('landing.footer.linkEmail')}</li>
               </ul>
             </div>

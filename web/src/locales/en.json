@@ -344,7 +344,8 @@
       "demo": "Try it",
       "login": "Sign in / Sign up",
       "enterApp": "Open workspace",
-      "learn": "Explore features"
+      "learn": "Explore features",
+      "download": "Download"
     },
     "hero": {
       "badge": "AI-native video editing workspace · Google sign-in now open",
@@ -444,10 +445,179 @@
       "linkLicense": "MIT license",
       "linkLogin": "Sign in / Sign up",
       "linkWorkspace": "Open workspace",
-      "linkDesktop": "Desktop app (planned)",
+      "linkDesktop": "Download desktop app",
       "linkEmail": "Email code (coming soon)",
       "builtWith": "Interface built on BoardUI templates",
-      "trademark": "WeaveClip · Open source MIT"
+      "trademark": "WeaveClip · Open source MIT",
+      "linkPrivacy": "Privacy Policy",
+      "linkTerms": "Terms of Service"
+    },
+    "legal": {
+      "backHome": "Back to home",
+      "updated": "Last updated:",
+      "contactTitle": "Contact us",
+      "contactBody": "For questions about this policy or to exercise your data rights, email the address below. We respond within 15 business days."
+    },
+    "download": {
+      "badge": "Desktop app",
+      "title": "Put the editing suite on your computer",
+      "sub": "The desktop app renders and exports timelines on your machine — footage never leaves it. AI features run on API keys you provide in Settings. One account for web and desktop.",
+      "windowsReq": "Windows 10 / 11 (64-bit)",
+      "macosReq": "macOS 13 or later (Apple Silicon / Intel)",
+      "windowsIncludes": [
+        "Bundled FFmpeg and render engine — no extra setup",
+        "GPU-accelerated export for NVIDIA / AMD / Intel",
+        "Code-signed installer; core editing works offline"
+      ],
+      "macosIncludes": [
+        "Bundled FFmpeg and render engine — no extra setup",
+        "VideoToolbox hardware-accelerated export",
+        "Universal binary for Apple Silicon and Intel"
+      ],
+      "btn": "Download installer",
+      "coming": "Coming soon",
+      "allReleases": "All versions (GitHub Releases)",
+      "sourceTitle": "Run from source",
+      "sourceDesc": "The desktop app is built from open-source code. Compile it yourself, or grab previous versions and checksums from GitHub Releases.",
+      "sourceBtn": "GitHub repository",
+      "privacyNote": "The app only contacts the official auth service (Cloudflare) to sign you in. Footage, project files and your API keys stay on your device.",
+      "faqTitle": "FAQ",
+      "faq1q": "What's the difference between desktop and web?",
+      "faq1a": "The web version after sign-in is a lightweight demo for a quick tour. Full timeline editing, AI captions, color grading and multi-format export live in the desktop app and use your local GPU.",
+      "faq2q": "Do AI features cost extra?",
+      "faq2a": "The software is free and open source. AI features call the model provider you configure (OpenAI, Anthropic or any compatible API); the provider bills you for your own usage.",
+      "faq3q": "Can I use it without signing in?",
+      "faq3a": "Core editing works offline after sign-in. The first launch requires one sign-in to verify your account."
+    },
+    "privacy": {
+      "pageTitle": "Privacy Policy",
+      "meta": {
+        "title": "Privacy Policy",
+        "updated": "2026-12-29",
+        "intro": "WeaveClip (\"we\", \"us\") respects your privacy. This policy explains what we collect when providing the website, web demo and desktop client, why we collect it, how long we keep it, and what rights you have."
+      },
+      "sections": [
+        {
+          "h": "Information we collect",
+          "p": [
+            "Account information: when you sign in with Google, we receive your email, display name and profile picture to create and identify your account. The demo account requires no personal information.",
+            "Authentication data: session access and refresh tokens with expiry times, used to keep you signed in and to revoke sessions.",
+            "Security logs: sign-in time, IP address and bot-check results, used for abuse prevention and rate limiting.",
+            "Content you send us: feedback, bug reports and anything else you choose to share."
+          ]
+        },
+        {
+          "h": "What we do not collect",
+          "p": [
+            "In the desktop app, your footage, audio, project files, timeline data and any AI provider API keys you enter stay on your device and are never uploaded to our servers.",
+            "Lightweight exports in the web demo run inside your browser; footage is not uploaded either."
+          ]
+        },
+        {
+          "h": "AI features and third-party model providers",
+          "p": [
+            "AI features are powered by the model provider you configure. Text you send to the model (scripts, captions, chat) goes directly to that provider and is governed by their privacy policy; we do not store it as an intermediary.",
+            "Please avoid entering sensitive personal information you do not need to share."
+          ]
+        },
+        {
+          "h": "Cookies and local storage",
+          "p": [
+            "We use browser local storage (localStorage) to keep your sign-in token and language preference. We do not use advertising or cross-site tracking cookies.",
+            "You can clear your browser's site data at any time to remove this information."
+          ]
+        },
+        {
+          "h": "Service providers",
+          "p": [
+            "Cloudflare hosts the website, the identity service and its database (D1), and processes sign-in requests and session data.",
+            "Google provides identity verification for sign-in and is subject to Google's API Services User Data Policy.",
+            "If email code sign-in is enabled, emails are delivered through Resend."
+          ]
+        },
+        {
+          "h": "Retention and security",
+          "p": [
+            "Account and session data is stored in Cloudflare D1 and deleted when you delete your account or after a prolonged period of inactivity.",
+            "Access tokens are digitally signed and the server only holds the verification public key; all traffic uses HTTPS."
+          ]
+        },
+        {
+          "h": "Your rights",
+          "p": [
+            "You can sign out of the client at any time to revoke the session. To export or delete your account data, contact us below and we will respond within 15 business days."
+          ]
+        },
+        {
+          "h": "Changes to this policy",
+          "p": [
+            "We may update this policy and will revise the \"Last updated\" date on this page. Material changes will be announced on the website."
+          ]
+        }
+      ]
+    },
+    "terms": {
+      "pageTitle": "Terms of Service",
+      "meta": {
+        "title": "Terms of Service",
+        "updated": "2026-12-29",
+        "intro": "By using the WeaveClip website, web demo, desktop client and account service (together, the \"Service\"), you agree to these terms. If you do not agree, please stop using the Service."
+      },
+      "sections": [
+        {
+          "h": "About the Service",
+          "p": [
+            "WeaveClip is an open-source AI video editing workspace consisting of a website, a web demo and a desktop client. The desktop core is released under the MIT License and may be used, modified and redistributed within its terms.",
+            "The web demo provides a limited demonstration and does not represent the full capabilities of the desktop client."
+          ]
+        },
+        {
+          "h": "Your account",
+          "p": [
+            "You may sign in with a Google account. You are responsible for activity under your account and for keeping any third-party API keys you enter confidential.",
+            "The demo account is for evaluation only and may be reset or disabled at any time; do not store important work in it."
+          ]
+        },
+        {
+          "h": "Third-party AI services and fees",
+          "p": [
+            "AI features call the model provider you configure. Fees, usage limits and content policies are set by that provider. We are not responsible for their availability, output accuracy or billing disputes."
+          ]
+        },
+        {
+          "h": "Acceptable use",
+          "p": [
+            "You agree not to use the Service for unlawful activity, to infringe others' intellectual property, to distribute malware, or to access, scrape or overload the authentication service without authorization.",
+            "You are responsible for content you generate or export and for holding all rights needed to process the materials you use."
+          ]
+        },
+        {
+          "h": "Disclaimers",
+          "p": [
+            "The Service is provided \"as is\" without warranties of any kind, express or implied. We do not guarantee that the Service will be error-free, uninterrupted, or that AI output will meet your requirements.",
+            "To the maximum extent permitted by law, we are not liable for indirect, incidental or consequential damages arising from your use of or inability to use the Service."
+          ]
+        },
+        {
+          "h": "Changes and termination",
+          "p": [
+            "We may add, change or retire features at any time, and may suspend or terminate accounts that violate these terms.",
+            "Sections on disclaimers and limitation of liability survive termination."
+          ]
+        },
+        {
+          "h": "Governing law",
+          "p": [
+            "These terms are governed by the laws of the People's Republic of China, excluding conflict-of-law rules. Mandatory provisions of your local jurisdiction apply where required."
+          ]
+        },
+        {
+          "h": "Changes to these terms",
+          "p": [
+            "We may revise these terms and will update the \"Last updated\" date on this page. Continued use of the Service constitutes acceptance of the revised terms."
+          ]
+        }
+      ]
     }
   }
 }
