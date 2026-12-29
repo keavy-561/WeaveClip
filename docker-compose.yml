@@ -65,6 +65,8 @@ services:
       JWT_SECRET: change_me_in_production
       # local：开发用旧邮箱密码登录；cloudflare：只验签 Cloudflare Worker 签发的统一身份 JWT（prod 强制）
       AUTH_MODE: ${AUTH_MODE:-local}
+      CF_AUTH_PUBLIC_KEY_PEM: ${CF_AUTH_PUBLIC_KEY_PEM:-}
+      CF_AUTH_JWKS_URL: ${CF_AUTH_JWKS_URL:-}
       MOCK_STORAGE_DIR: /data/mock-storage
       STORAGE_PROVIDER: minio
       STORAGE_ENDPOINT: minio:9000

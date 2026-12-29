@@ -131,6 +131,24 @@ func main() {
 		cfProvisioner = service.NewCFUserService(userRepo)
 	}
 	middleware.InitAuthMode(authMode, cfProvisioner)
+	if authMode == middleware.AuthModeCloudflare {
+		// 验签公钥：CF_AUTH_PUBLIC_KEY_PEM（SPKI PEM）或 CF_AUTH_JWKS_URL（Worker /v1/auth/keys）。
+		// 桌面端（APP_ENV=desktop）只内置公钥，禁止回退到 HS256 对称密钥。
+		cfPubPem := strings.TrimSpace(os.Getenv("CF_AUTH_PUBLIC_KEY_PEM"))
+		cfJwks := strings.TrimSpace(os.Getenv("CF_AUTH_JWKS_URL"))
+		if err := middleware.InitCFAuth(cfPubPem, cfJwks, env == "desktop" || cfPubPem != "" || cfJwks != ""); err != nil {
+			slog.Error("invalid Cloudflare auth key configuration", "error", err)
+			os.Exit(1)
+		}
+		cfKeyMode := "hs256-fallback"
+		switch {
+		case cfPubPem != "":
+			cfKeyMode = "es256-static-key"
+		case cfJwks != "":
+			cfKeyMode = "es256-jwks"
+		}
+		slog.Info("cloudflare auth verification configured", "mode", cfKeyMode, "hs256_fallback", cfPubPem == "" && cfJwks == "")
+	}
 	slog.Info("auth mode configured", "auth_mode", authMode)
 
 	var assetRepo repository.AssetRepository

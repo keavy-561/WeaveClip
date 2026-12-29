@@ -44,7 +44,7 @@ func CurrentAuthMode() string {
 // 失败时已写入响应，返回 ok=false。
 func resolveUserID(c *gin.Context, tokenString string) (uint, bool) {
 	if authMode == AuthModeCloudflare {
-		claims, err := ParseCFToken(tokenString)
+		claims, err := ParseCFTokenContext(c.Request.Context(), tokenString)
 		if err != nil {
 			abortUnauthorized(c, "invalid token")
 			return 0, false

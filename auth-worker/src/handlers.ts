@@ -3,6 +3,7 @@
  *
  * 路由：
  *   GET  /health
+ *   GET  /v1/auth/keys
  *   GET  /v1/auth/config
  *   POST /v1/auth/google          { credential, turnstileToken? }
  *   POST /v1/auth/demo            { turnstileToken? }
@@ -19,8 +20,9 @@ import {
   randomId,
   randomOtpCode,
   sha256Hex,
-  signJwt,
-  verifyJwt,
+  signToken,
+  verifyToken,
+  publicJwkFromPrivatePem,
 } from './crypto.ts';
 import { verifyGoogleIdToken, type GoogleIdentity, type JwksCache } from './google.ts';
 import {
@@ -134,7 +136,7 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
   async function issueTokens(user: UserRecord): Promise<TokenBundle> {
     const nowMs = now();
     const nowSec = Math.floor(nowMs / 1000);
-    const token = await signJwt(
+    const token = await signToken(
       {
         sub: user.id,
         email: user.email,
@@ -146,7 +148,7 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
         exp: nowSec + config.accessTtlSec,
         jti: randomId('jti', 8),
       },
-      config.jwtSecret,
+      { secret: config.jwtSecret, privateKeyPem: config.jwtPrivateKeyPem },
     );
     const refreshToken = `${randomId('rt', 12)}.${b64urlEncode(randomBytes(24))}`;
     await store.insertRefreshToken({
@@ -397,7 +399,7 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
     const auth = request.headers.get('Authorization') || '';
     const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
     if (!match) throw new ApiError(401, 'unauthorized', '未登录');
-    const result = await verifyJwt(match[1], config.jwtSecret, Math.floor(now() / 1000));
+    const result = await verifyToken(match[1], { secret: config.jwtSecret, privateKeyPem: config.jwtPrivateKeyPem }, Math.floor(now() / 1000));
     if (!result.ok) throw new ApiError(401, 'unauthorized', '登录状态已失效，请重新登录');
     const user = await store.findUserById(result.claims.sub);
     if (!user) throw new ApiError(401, 'unauthorized', '账号不存在，请重新登录');
@@ -413,6 +415,12 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
 
     if (method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...cors } });
+    }
+    if (method === 'GET' && path === '/v1/auth/keys') {
+      // JWKS：Go 后端 / 桌面端只持有公钥即可验签（配置了私钥时才有 ES256 公钥）
+      if (!config.jwtPrivateKeyPem) return jsonResponse({ keys: [] }, 200, cors);
+      const jwk = await publicJwkFromPrivatePem(config.jwtPrivateKeyPem);
+      return jsonResponse({ keys: [jwk] }, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
     }
     if (method === 'GET' && path === '/health') {
       return jsonResponse({ ok: true, service: 'weaveclip-auth', time: now() }, 200, cors);

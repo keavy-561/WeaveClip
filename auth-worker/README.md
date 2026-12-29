@@ -29,6 +29,7 @@ auth-worker/
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/health` | 健康检查 |
+| GET | `/v1/auth/keys` | JWKS：配置 `JWT_PRIVATE_KEY` 后返回 ES256 公钥（Go 后端 / 桌面端只持有公钥即可验签） |
 | GET | `/v1/auth/config` | 下发前端公开配置：`googleClientId`、`turnstileSiteKey`、`emailOtpEnabled` |
 | POST | `/v1/auth/google` | `{ credential, turnstileToken? }` → 校验 Google ID Token，按 `sub` 查找/创建用户，签发会话 |
 | POST | `/v1/auth/demo` | `{ turnstileToken? }` → 演示账号一键登录（`role=demo`，`demo@weaveclip.dev`） |
@@ -42,7 +43,7 @@ auth-worker/
 
 ### Token 约定（与 Go 后端共用）
 
-- 算法 `HS256`，`iss = weaveclip-auth`，`aud = weaveclip`
+- 算法：配置 `JWT_PRIVATE_KEY` 后为 `ES256`（带 `kid`），否则本地开发回退 `HS256`；`iss = weaveclip-auth`，`aud = weaveclip`
 - payload：`sub`、`email`、`name`、`avatar`、`role`（`user` / `demo`）、`provider`（`google` / `demo` / `email`）、`jti`、`iat`、`exp`
 - access token 有效期默认 1 小时；refresh token 30 天、每次刷新轮换并落 D1
 - Worker 的 `JWT_SECRET` 必须与 Go 后端 `JWT_SECRET` 一致（≥ 32 位）
@@ -83,7 +84,7 @@ cd auth-worker
 node --experimental-strip-types --test src/*.test.ts
 ```
 
-15 个用例覆盖：健康检查与配置、CORS、演示账号登录、Google 新建 / 复用 / 按邮箱关联、错误码、Turnstile 与限流（失败也消耗配额，超限返回 429）、邮箱验证码全流程、refresh 轮换 / 重放吊销 / 过期 / 登出、`/me`、请求体过大 413、非法 JSON 400、未知路由 404。
+17 个用例覆盖：ES256 签发/验签与防降级、健康检查与配置、CORS、演示账号登录、Google 新建 / 复用 / 按邮箱关联、错误码、Turnstile 与限流（失败也消耗配额，超限返回 429）、邮箱验证码全流程、refresh 轮换 / 重放吊销 / 过期 / 登出、`/me`、请求体过大 413、非法 JSON 400、未知路由 404。
 
 ## 生产部署
 
@@ -91,7 +92,10 @@ node --experimental-strip-types --test src/*.test.ts
 cd auth-worker
 
 # 1. 写入 Secrets（不要提交到仓库）
-npx wrangler secret put JWT_SECRET          # 至少 32 位随机串；与 Go 后端 JWT_SECRET 一致
+node scripts/gen-keys.mjs --out ./.keys      # 生成 ES256 密钥对（推荐）
+npx wrangler secret put JWT_PRIVATE_KEY < ./.keys/jwt-private.pem   # Worker 用私钥签发 ES256
+# 公钥 ./.keys/jwt-public.pem 配置到 Go 后端 CF_AUTH_PUBLIC_KEY_PEM；桌面端内置同一公钥
+npx wrangler secret put JWT_SECRET          # 仅在未配置私钥（HS256 回退）时需要，>=32 位且与 Go 后端一致
 npx wrangler secret put TURNSTILE_SECRET    # Cloudflare Turnstile 服务端密钥
 npx wrangler secret put RESEND_API_KEY      # 启用邮箱验证码时需要
 npx wrangler secret put RESEND_FROM         # 例如 "WeaveClip <no-reply@auth.yourdomain.com>"
@@ -114,7 +118,9 @@ npx wrangler deploy
 | Resend API Key / From | secrets | 发件域名需在 Resend 完成验证；`ENABLE_EMAIL_OTP=true` 后开放邮箱验证码 |
 | `ALLOWED_ORIGINS` | `[vars]` | 逗号分隔的前端来源白名单（CORS），包含官网正式域名与本地开发地址 |
 | `APP_URL` | `[vars]` | 官网正式地址，用于生成邮件等场景链接 |
-| `JWT_SECRET` | secret | 与 Go 后端 `JWT_SECRET` **完全一致**；Go 在 `APP_ENV=prod` 时强制 `AUTH_MODE=cloudflare` |
+| `JWT_PRIVATE_KEY` | secret | **推荐**。ES256 私钥（PKCS#8 PEM），`node scripts/gen-keys.mjs` 生成；配置后 Worker 用 ES256 签名，并拒绝 HS256 令牌（防降级） |
+| `CF_AUTH_PUBLIC_KEY_PEM` | Go / 桌面端 | 对应公钥（SPKI PEM）。也可改用 `CF_AUTH_JWKS_URL=<worker>/v1/auth/keys` 远程获取。桌面端（`APP_ENV=desktop`）只内置公钥，禁止 HS256 回退 |
+| `JWT_SECRET` | secret | 仅 HS256 回退模式（本地开发）使用，>=32 位且与 Go 后端一致 |
 
 ## Go 后端桥接
 

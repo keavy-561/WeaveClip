@@ -71,6 +71,8 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   /** HS256 签名密钥；Go 后端需配置同一个值以校验本服务签发的 JWT。 */
   JWT_SECRET?: string;
+  /** PKCS#8 PEM（EC P-256）；配置后使用 ES256。 */
+  JWT_PRIVATE_KEY?: string;
   /** 允许跨域访问本服务的站点来源，逗号分隔。 */
   ALLOWED_ORIGINS?: string;
   /** 访问令牌有效期（秒），默认 3600。 */
@@ -95,6 +97,8 @@ export interface Env {
 export interface AuthConfig {
   googleClientId: string;
   jwtSecret: string;
+  /** PKCS#8 PEM（EC P-256）。配置后使用 ES256 签名并通过 /v1/auth/keys 下发公钥。 */
+  jwtPrivateKeyPem?: string;
   allowedOrigins: string[];
   accessTtlSec: number;
   refreshTtlSec: number;
