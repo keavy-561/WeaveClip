@@ -237,7 +237,9 @@ func (s *InterchangeService) ExportOpenFilm(projectID, userID uint) (*ExportResu
 		_, err = w.Write(data)
 		return err
 	}
-	putText("film.html", result.Bundle.FilmHTML)
+	if err := putText("film.html", result.Bundle.FilmHTML); err != nil {
+		return nil, err
+	}
 	for name, data := range result.Bundle.Subtitles {
 		if err := putText(name, data); err != nil {
 			return nil, err

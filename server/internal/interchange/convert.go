@@ -237,7 +237,7 @@ func (im *importer) appendClip(tl *ai.DSLTimeline, track *ai.DSLTrack, clip *Ope
 	w, hasW := cssPx(clip.Style["width"])
 	h, hasH := cssPx(clip.Style["height"])
 	if hasW || hasH {
-		scale := 1.0
+		var scale float64
 		switch {
 		case hasW && info.Width > 0:
 			scale = w / float64(info.Width)
