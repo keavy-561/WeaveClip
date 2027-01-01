@@ -65,13 +65,15 @@ func TestPostProcessDSLSnapsCutsToBeats(t *testing.T) {
 			},
 		}},
 	}
-	raw, _ := json.Marshal(rawDoc)
 	off := false
 	rawDoc.Tracks = append(rawDoc.Tracks, ai.DSLTrack{
 		ID: "a1-music", Type: "audio",
 		Clips: []ai.DSLClip{{ID: "bgm", AssetID: "99", Type: "audio", Start: 0, End: 4, TrimIn: 0, TrimOut: 4, Speed: 1}},
 	})
-	raw, _ = json.Marshal(rawDoc)
+	raw, err := json.Marshal(rawDoc)
+	if err != nil {
+		t.Fatalf("marshal dsl: %v", err)
+	}
 	all := []model.Asset{{
 		ID: 99, Type: "audio", Duration: 8,
 		Analysis: datatypes.JSON(`{"beats":{"times":[0,1,2,3,4],"bpm":120}}`),
