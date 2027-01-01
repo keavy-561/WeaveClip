@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/weaveclip/server/internal/model"
 )
@@ -76,7 +77,11 @@ func (r *gormTemplateRepo) EnsureBuiltin(templates []model.Template) error {
 			return err
 		}
 		t.Builtin = true
-		if err := r.db.Create(&t).Error; err != nil {
+		// key 上有唯一约束；并发启动多个实例时用 ON CONFLICT DO NOTHING 保证幂等且不报错。
+		if err := r.db.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "key"}},
+			DoNothing: true,
+		}).Create(&t).Error; err != nil {
 			return err
 		}
 	}

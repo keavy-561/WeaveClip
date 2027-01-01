@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"gorm.io/gorm"
+
 	"github.com/weaveclip/server/internal/model"
 	"github.com/weaveclip/server/internal/repository"
 )
@@ -49,8 +51,6 @@ func (s *TemplateService) List(userID uint) ([]model.Template, error) {
 	}
 	return list, nil
 }
-
-func templateRuneLen(s string) int { return utf8.RuneCountInString(strings.TrimSpace(s)) }
 
 // Create 校验并创建用户自定义模板。
 func (s *TemplateService) Create(userID uint, in CreateTemplateInput) (*model.Template, error) {
@@ -122,7 +122,10 @@ func (s *TemplateService) Create(userID uint, in CreateTemplateInput) (*model.Te
 func (s *TemplateService) Delete(userID, id uint) error {
 	tpl, err := s.repo.Get(id)
 	if err != nil {
-		return ErrTemplateNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrTemplateNotFound
+		}
+		return err
 	}
 	if tpl.Builtin || tpl.UserID == nil || *tpl.UserID != userID {
 		return ErrTemplateNotFound
