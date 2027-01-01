@@ -31,10 +31,8 @@ export function buildMockChatPlan(
   const items: ProposalCardData['items'] = [];
 
   if (matchesSilence) {
-    let cutTotal = 0;
     v1Clips.slice(0, 3).forEach((c, idx) => {
       const cut = Math.min(1.1, Math.max(0.4, c.duration * 0.22));
-      cutTotal += cut;
       operations.push({ operation: 'trim', clipId: c.id, start: c.start, end: c.start + c.duration - cut });
       items.push({
         label: isZh ? `压缩片段 #${idx + 1} 首尾静音冗余` : `Trim silence in clip #${idx + 1}`,

@@ -312,6 +312,7 @@ pnpm install --frozen-lockfile
 pnpm test:run
 pnpm build
 pnpm run check:i18n
+pnpm run lint   # ESLint 9 扁平配置（typescript-eslint + react-hooks）
 ```
 
 当前前端测试状态：**16 个测试文件、97 个用例**（模板服务、认证 provider 开关等新增用例由 CI 全量校验），构建与 `tsc -b` 严格类型检查、`check:i18n` 均在 CI 中执行。

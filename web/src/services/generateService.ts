@@ -132,7 +132,7 @@ export const chatService = {
           yield { type: 'delta', text: r.delta };
         }
       }
-    } catch (err) {
+    } catch (_err) {
       if (signal?.aborted) return;
       if (!gotAnyDelta) {
         yield* fallbackSend();

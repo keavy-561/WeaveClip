@@ -91,8 +91,8 @@ export function insertTranscriptCaptionClips(
   const accepted: Clip[] = [];
   const sorted = [...items].sort((a, b) => a.start - b.start);
   for (const item of sorted) {
-    let st = Math.max(0, Number(item.start));
-    let en = Number(item.end);
+    const st = Math.max(0, Number(item.start));
+    const en = Number(item.end);
     const text = item.text.trim();
     if (!text || en - st < 0.2) continue;
     // 跳过与已有字幕重叠的段（以已有片段优先，避免覆盖手动排好的字幕）
