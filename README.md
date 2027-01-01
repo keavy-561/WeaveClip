@@ -115,6 +115,15 @@ flowchart LR
 | --- | --- |
 | **协议互通（OpenFilm Protocol 0.1）** | [OpenFilm](https://github.com/openfilm/openfilm)（MIT，开源 AI 视频 agent）用 `film.html` 描述影片，WeaveClip 用时间线 DSL；两者渲染栈不同，因此 WeaveClip 以 Go 独立实现该协议的解析 / 生成（`server/internal/interchange`，未复制其源码，归属见 `THIRD_PARTY_NOTICES.md`）。**导入** `POST /api/projects/:id/interchange/openfilm/import`：上传 OpenFilm 工程 zip（或单个 `film.html`），包内媒体入库为项目素材，`<video>/<img>/<audio>` 片段、`#t=in,out`、`speed/volume`、舞台盒子位置、`rotate/opacity`、`overrides.fade` 与 `<track kind="captions">` 字幕转换为时间线新版本，无法对应的特性逐条告警；**导出** `POST /api/projects/:id/interchange/openfilm/export`：最新时间线生成含 `film.html` + WebVTT 字幕 + 媒体本体的 zip，可在 OpenFilm 中直接打开。编辑器素材面板与导出抽屉各有入口 |
 
+### 🎞️ 双渲染模式（快速 / 特效）
+
+| 部分 | 实现 |
+| --- | --- |
+| **快速模式（默认）** | 现有 Go + FFmpeg 管线：DSL → `filter_complex` 纯函数编译，省资源、渲染快。不支持的转场/动画/特效名逐条写入 `warnings`（忽略但如实告知，不静默丢弃） |
+| **特效模式** | 同一份时间线 DSL 经 `interchange.ExportOpenFilm` 生成 OpenFilm Protocol 0.1 工程（`film.html` + WebVTT + 媒体本体），交给 [OpenFilm](https://github.com/openfilm/openfilm)（MIT，npm 运行时依赖 `openfilm@1.0.0`，未复制源码）的 Playwright Chromium **逐帧渲染**管线出片，支持网页动效与复杂动画。适配层 `effects-renderer/render.mjs` + Go `internal/effects.Runner`（JSON lines 进度协议、`--check` 环境自检）；产物与快速模式同一存储布局。**耗时与 CPU/内存占用明显高于快速模式**（基准见 `doc/render-modes-benchmark.md`），导出抽屉选中时会提示 |
+| **选择与记忆** | 导出抽屉模式双卡选择，`localStorage` 记住上次选择；`POST /api/projects/:id/render` 传 `mode: fast|effects`。特效渲染器不可用（依赖/浏览器未安装）→ 503 `EFFECTS_RENDERER_UNAVAILABLE` **明确失败，不静默回退**快速模式 |
+| **双向告警** | 快速模式独有的降噪/补帧/保调、ASS 字幕动画、画质档位在特效模式不生效；特效模式的网页动效在快速模式不支持——两个方向的不支持特性都逐条进 `renders.warnings`，随状态查询与 WS completed 下发，前端完成后逐条展示 |
+
 ### 🌐 官网、统一身份认证与网页演示版
 
 | 部分 | 实现 |

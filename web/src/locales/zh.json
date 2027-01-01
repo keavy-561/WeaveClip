@@ -265,7 +265,14 @@
       "lightDownload": "下载 WebM 演示成片",
       "lightUnsupported": "当前浏览器不支持 Canvas 录制，请使用 Chrome / Edge 最新版本。",
       "lightFailed": "轻量导出失败，请重试或更换浏览器。",
-      "lightWatermark": "Weave 网页演示版"
+      "lightWatermark": "Weave 网页演示版",
+      "mode": "渲染模式",
+      "modeFast": "快速模式",
+      "modeFastDesc": "Go + FFmpeg · 省资源、渲染快",
+      "modeEffects": "特效模式",
+      "modeEffectsDesc": "OpenFilm 浏览器逐帧 · 网页动效与复杂动画",
+      "effectsCostNotice": "特效模式逐帧渲染，耗时与 CPU/内存占用明显高于快速模式；不支持的滤镜/动效会逐条列出，不会静默丢弃。",
+      "warningsTitle": "渲染告警（{{n}} 条）"
     },
     "brand": {
       "title": "品牌库",

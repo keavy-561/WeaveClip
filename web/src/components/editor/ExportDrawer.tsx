@@ -39,6 +39,21 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const [savingFirst, setSavingFirst] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lightResult, setLightResult] = useState<LightExportResult | null>(null);
+  // 双渲染模式（WO17）：fast=Go+FFmpeg（默认）；effects=OpenFilm 浏览器逐帧。记住上次选择。
+  const [mode, setMode] = useState<'fast' | 'effects'>(() => {
+    try {
+      return localStorage.getItem('weaveclip-render-mode') === 'effects' ? 'effects' : 'fast';
+    } catch {
+      return 'fast';
+    }
+  });
+  const [renderWarnings, setRenderWarnings] = useState<string[]>([]);
+  const selectMode = (m: 'fast' | 'effects') => {
+    setMode(m);
+    try {
+      localStorage.setItem('weaveclip-render-mode', m);
+    } catch { /* 隐私模式等场景忽略 */ }
+  };
   const [openFilmBusy, setOpenFilmBusy] = useState(false);
   const [openFilmMsg, setOpenFilmMsg] = useState<string | null>(null);
   const demoMode = isWebDemoMode();
@@ -55,6 +70,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       setSavingFirst(false);
       setErrorMsg(null);
       setLightResult(null);
+      setRenderWarnings([]);
     }
   }, [open]);
 
@@ -119,7 +135,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
         setSavingFirst(false);
         if (cancelled) return;
         renderService
-        .start(projectId, { format, resolution: backendResolution, fps, quality })
+        .start(projectId, { format, resolution: backendResolution, fps, quality, mode })
         .then((res: unknown) => {
           if (cancelled) return;
           const r = unwrap(res);
@@ -136,12 +152,16 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
               setDownloadUrl(info.downloadUrl || null);
               setDownloadPath(info.downloadPath || `/api/renders/${idStr}/download`);
               setRenderId(idStr);
+              setRenderWarnings(info.warnings ?? []);
               setState('done');
             },
             onError: (msg) => fail(msg),
           });
         })
-        .catch((err: unknown) => fail(err instanceof Error ? err.message : undefined));
+        .catch((err: unknown) => {
+          const backendMsg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+          fail(backendMsg || (err instanceof Error ? err.message : undefined));
+        });
       })();
       return () => {
         cancelled = true;
@@ -160,7 +180,7 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       });
     }, 110);
     return () => clearInterval(timer);
-  }, [state, format, resolution, fps, quality, projectId, t, demoMode]);
+  }, [state, format, resolution, fps, quality, mode, projectId, t, demoMode]);
 
   if (!open) return null;
 
@@ -280,6 +300,44 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
             </div>
           </div>
 
+          {isRealApiMode() && !demoMode && (
+            <div data-testid="render-mode-section">
+              <label className="mb-2 block text-xs font-medium text-weave-txt2">{t('editor.export.mode')}</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => selectMode('fast')}
+                  data-testid="render-mode-fast"
+                  className={cn(
+                    'rounded-lg border px-2 py-2 text-left cursor-pointer',
+                    mode === 'fast' ? 'border-weave-teal bg-weave-teal/10' : 'border-weave-line bg-weave-elev',
+                  )}
+                >
+                  <span className={cn('block text-xs font-medium', mode === 'fast' ? 'text-weave-teal' : 'text-weave-txt')}>{t('editor.export.modeFast')}</span>
+                  <span className="mt-0.5 block text-[10px] leading-snug text-weave-txt3">{t('editor.export.modeFastDesc')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectMode('effects')}
+                  data-testid="render-mode-effects"
+                  className={cn(
+                    'rounded-lg border px-2 py-2 text-left cursor-pointer',
+                    mode === 'effects' ? 'border-weave-teal bg-weave-teal/10' : 'border-weave-line bg-weave-elev',
+                  )}
+                >
+                  <span className={cn('block text-xs font-medium', mode === 'effects' ? 'text-weave-teal' : 'text-weave-txt')}>{t('editor.export.modeEffects')}</span>
+                  <span className="mt-0.5 block text-[10px] leading-snug text-weave-txt3">{t('editor.export.modeEffectsDesc')}</span>
+                </button>
+              </div>
+              {mode === 'effects' && (
+                <p className="mt-1.5 flex items-start gap-1 text-[10.5px] leading-relaxed text-amber-400" data-testid="effects-cost-notice">
+                  <AlertCircle size={12} className="mt-0.5 shrink-0" />
+                  {t('editor.export.effectsCostNotice')}
+                </p>
+              )}
+            </div>
+          )}
+
           <div>
             <label className="mb-2 block text-xs font-medium text-weave-txt2">{t('editor.export.format')}</label>
             <div className="grid grid-cols-3 gap-2">
@@ -384,6 +442,23 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           )}
           <p className="text-[11px] leading-relaxed text-weave-txt3">{isRealApiMode() ? `${t('editor.export.realNotice')}${state === 'running' ? ` · ${t('editor.export.wsMode')}` : ''}` : t('editor.export.mockNotice')}</p>
         </div>
+
+        {state === 'done' && renderWarnings.length > 0 && (
+          <div className="border-t border-weave-line p-5" data-testid="export-warnings">
+            <label className="mb-1.5 flex items-center gap-1 text-xs font-medium text-amber-400">
+              <AlertCircle size={13} />
+              {t('editor.export.warningsTitle', { n: renderWarnings.length })}
+            </label>
+            <ul className="weave-scroll max-h-36 space-y-1 overflow-y-auto text-[10.5px] leading-relaxed text-weave-txt2">
+              {renderWarnings.map((w, i) => (
+                <li key={i} className="flex gap-1.5">
+                  <span className="text-amber-400">·</span>
+                  <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {isRealApiMode() && !demoMode && (
           <div className="border-t border-weave-line p-5" data-testid="openfilm-export-section">

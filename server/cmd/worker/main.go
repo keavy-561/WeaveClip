@@ -10,6 +10,7 @@ import (
 	"github.com/weaveclip/server/internal/ai"
 	"github.com/weaveclip/server/internal/config"
 	"github.com/weaveclip/server/internal/database"
+	"github.com/weaveclip/server/internal/effects"
 	"github.com/weaveclip/server/internal/jobs"
 	"github.com/weaveclip/server/internal/media"
 	"github.com/weaveclip/server/internal/queue"
@@ -94,6 +95,7 @@ func main() {
 	// 渲染任务：进度经 Redis pub/sub 推给 server 的 WebSocket Hub
 	jobs.HandleRender(q, jobs.RenderDeps{
 		Renders:     repository.NewGormRenderRepo(db),
+		Effects:     effects.FromConfig(cfg.Effects.RendererDir, cfg.Effects.NodePath, cfg.Effects.BrowsersPath),
 		Store:       store,
 		Tools:       tools,
 		ToolsOK:     toolsOK,

@@ -359,3 +359,47 @@ func TestExportOpenFilm_InvalidTimeline(t *testing.T) {
 	}}, ExportOptions{AssetSrc: func(any) string { return "a" }})
 	require.Error(t, err)
 }
+
+func TestExportOpenFilm_FastOnlyFeaturesWarn(t *testing.T) {
+	tl := &ai.DSLTimeline{
+		Version: "1.0", FPS: 30, Duration: 4, Canvas: ai.DSLCanvas{Width: 1280, Height: 720},
+		Tracks: []ai.DSLTrack{
+			{ID: "v1", Type: "video", Clips: []ai.DSLClip{
+				{ID: "c1", AssetID: "1", Type: "video", Start: 0, End: 4,
+					Params: map[string]any{"denoise": true, "interp": true, "pitch": false}},
+			}},
+			{ID: "t1", Type: "text", Clips: []ai.DSLClip{
+				{ID: "cap1", Type: "text", Start: 0, End: 2, Text: "hi", Style: map[string]any{"animation": "typewriter"}},
+			}},
+		},
+	}
+	res, err := ExportOpenFilm(tl, ExportOptions{AssetSrc: func(any) string { return "assets/1-a.mp4" }})
+	require.NoError(t, err)
+	joined := strings.Join(res.Warnings, "\n")
+	assert.Contains(t, joined, "audio denoise is a fast-mode")
+	assert.Contains(t, joined, "frame interpolation (minterpolate) is a fast-mode")
+	assert.Contains(t, joined, "pitch preservation toggle is a fast-mode")
+	assert.Contains(t, joined, `animation "typewriter" is a fast-mode`)
+}
+
+// 回归：OpenFilm 严格校验 <track> 只收 kind/src/srclang/label，导出不得带 id 等额外属性。
+func TestExportOpenFilm_TrackAttrsStrict(t *testing.T) {
+	tl := &ai.DSLTimeline{
+		Version: "1.0", FPS: 30, Duration: 2, Canvas: ai.DSLCanvas{Width: 640, Height: 360},
+		Tracks: []ai.DSLTrack{
+			{ID: "t1", Type: "text", Name: "字幕", Clips: []ai.DSLClip{
+				{ID: "cap1", Type: "text", Start: 0, End: 2, Text: "hi"},
+			}},
+		},
+	}
+	res, err := ExportOpenFilm(tl, ExportOptions{AssetSrc: func(any) string { return "" }})
+	require.NoError(t, err)
+	htmlStr := string(res.Bundle.FilmHTML)
+	assert.Contains(t, htmlStr, `<track kind="captions"`)
+	assert.NotContains(t, htmlStr, `<track kind="captions" src="subtitles/t1.vtt" srclang="zh" label="字幕" id=`)
+	for _, line := range strings.Split(htmlStr, "\n") {
+		if strings.Contains(line, "<track ") {
+			assert.NotContains(t, line, " id=")
+		}
+	}
+}

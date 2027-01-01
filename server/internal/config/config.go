@@ -83,6 +83,15 @@ type Config struct {
 		SuccessURL          string `yaml:"success_url"`
 		CancelURL           string `yaml:"cancel_url"`
 	} `yaml:"billing"`
+
+	// Effects 特效模式渲染（WO17）：OpenFilm 管线适配层。
+	// RendererDir 默认 ../effects-renderer（server 工作目录为 server/）；
+	// BrowsersPath 默认 ~/.cache/ms-playwright（可写、版本匹配）。
+	Effects struct {
+		RendererDir  string `yaml:"renderer_dir"`
+		NodePath     string `yaml:"node_path"`
+		BrowsersPath string `yaml:"browsers_path"`
+	} `yaml:"effects"`
 }
 
 //go:embed defaults/desktop.yaml
@@ -234,6 +243,21 @@ func overrideFromEnv(cfg *Config) {
 	}
 	if v := os.Getenv("FFMPEG_BINARY_PATH"); v != "" {
 		cfg.FFmpeg.BinaryPath = v
+	}
+	if v := os.Getenv("EFFECTS_RENDERER_DIR"); v != "" {
+		cfg.Effects.RendererDir = v
+	}
+	if v := os.Getenv("EFFECTS_NODE_PATH"); v != "" {
+		cfg.Effects.NodePath = v
+	}
+	if v := os.Getenv("EFFECTS_BROWSERS_PATH"); v != "" {
+		cfg.Effects.BrowsersPath = v
+	}
+	if cfg.Effects.RendererDir == "" {
+		cfg.Effects.RendererDir = "../effects-renderer"
+	}
+	if cfg.Effects.NodePath == "" {
+		cfg.Effects.NodePath = "node"
 	}
 	if v := os.Getenv("FFPROBE_PATH"); v != "" {
 		cfg.FFmpeg.FFprobePath = v

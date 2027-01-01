@@ -1,0 +1,3 @@
+-- 双渲染模式（WO17）：渲染引擎选择 + 能力边界告警
+ALTER TABLE renders ADD COLUMN IF NOT EXISTS mode VARCHAR(16) NOT NULL DEFAULT 'fast';
+ALTER TABLE renders ADD COLUMN IF NOT EXISTS warnings JSONB;

@@ -18,6 +18,7 @@ import (
 	"github.com/weaveclip/server/internal/ai"
 	"github.com/weaveclip/server/internal/config"
 	"github.com/weaveclip/server/internal/database"
+	"github.com/weaveclip/server/internal/effects"
 	"gorm.io/gorm"
 
 	"github.com/weaveclip/server/internal/handler"
@@ -329,8 +330,11 @@ func main() {
 		renderNotifyFinal = ws.RedisNotifierAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 		go ws.StartRedisBridgeAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB, hub)
 	}
+	// 特效模式渲染执行器（WO17）：OpenFilm 管线适配层；不可用时特效任务明确失败
+	effectsRunner := effects.FromConfig(cfg.Effects.RendererDir, cfg.Effects.NodePath, cfg.Effects.BrowsersPath)
 	jobs.HandleRender(taskQueue, jobs.RenderDeps{
 		Renders:     renderRepo,
+		Effects:     effectsRunner,
 		Store:       store,
 		Tools:       tools,
 		ToolsOK:     toolsOK,
@@ -345,6 +349,7 @@ func main() {
 		},
 	})
 	renderService := service.NewRenderService(renderRepo, projectService, timelineService, assetRepo, taskQueue)
+	renderService.SetEffectsAvailability(effectsRunner.Available)
 	renderHandler := handler.NewRenderHandler(renderService, store)
 	wsHandler := handler.NewWSHandler(hub, renderRepo, projectService)
 

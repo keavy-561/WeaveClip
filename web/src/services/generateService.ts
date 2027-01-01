@@ -160,7 +160,7 @@ export const chatService = {
 
 export const renderService = {
   /** POST /api/projects/:id/render */
-  start: async (projectId: string, payload: { format: string; resolution: string; fps: number; quality?: string }) => {
+  start: async (projectId: string, payload: { format: string; resolution: string; fps: number; quality?: string; mode?: 'fast' | 'effects' }) => {
     const { data } = await api.post(`/projects/${projectId}/render`, payload);
     return data;
   },

@@ -31,6 +31,8 @@ type StartRenderReq struct {
 	Resolution string `json:"resolution"`
 	FPS        int    `json:"fps"`
 	Quality    string `json:"quality"`
+	// Mode 渲染引擎：fast（默认，Go+FFmpeg）| effects（OpenFilm 浏览器逐帧，WO17）
+	Mode string `json:"mode"`
 }
 
 // Start POST /api/projects/:id/render
@@ -44,7 +46,7 @@ func (h *RenderHandler) Start(c *gin.Context) {
 		BadRequest(c, "invalid request body")
 		return
 	}
-	render, err := h.renders.StartRender(projectID, currentUserID(c), req.Format, req.Resolution, req.FPS, req.Quality)
+	render, err := h.renders.StartRender(projectID, currentUserID(c), req.Format, req.Resolution, req.FPS, req.Quality, req.Mode)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrProjectNotFound):
@@ -53,6 +55,10 @@ func (h *RenderHandler) Start(c *gin.Context) {
 			BadRequest(c, "project has no timeline to render")
 		case errors.Is(err, service.ErrUnsupportedRenderFormat):
 			BadRequest(c, "unsupported format: only mp4, mov, webm are supported")
+		case errors.Is(err, service.ErrUnsupportedRenderMode):
+			BadRequest(c, "unsupported mode: only fast and effects are supported")
+		case errors.Is(err, service.ErrEffectsUnavailable):
+			Err(c, http.StatusServiceUnavailable, "EFFECTS_RENDERER_UNAVAILABLE", err.Error())
 		default:
 			InternalError(c, "failed to start render")
 		}

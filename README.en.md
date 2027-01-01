@@ -107,6 +107,15 @@ flowchart LR
 | --- | --- |
 | **Interchange (OpenFilm Protocol 0.1)** | [OpenFilm](https://github.com/openfilm/openfilm) (MIT, open-source AI video agent) describes a film as `film.html`; WeaveClip uses a timeline DSL. Because the two rendering stacks differ (Chromium frame rendering vs. FFmpeg), WeaveClip implements the protocol independently in Go (`server/internal/interchange`, no OpenFilm source copied — see `THIRD_PARTY_NOTICES.md`). **Import** `POST /api/projects/:id/interchange/openfilm/import`: upload an OpenFilm project zip (or a single `film.html`); media inside the bundle becomes project assets and `<video>/<img>/<audio>` clips, `#t=in,out`, `speed/volume`, stage boxes, `rotate/opacity`, `overrides.fade` and `<track kind="captions">` subtitles are converted into a new timeline version, with every untranslatable feature reported in `warnings`. **Export** `POST /api/projects/:id/interchange/openfilm/export`: the latest timeline becomes a zip with `film.html` + WebVTT subtitles + media that opens directly in OpenFilm. Entry points live in the editor media panel and the export drawer |
 
+### 🎞️ Dual Render Modes (Fast / Effects)
+
+| Part | Implementation |
+| --- | --- |
+| **Fast mode (default)** | The existing Go + FFmpeg pipeline: DSL → pure-function `filter_complex` compilation. Light on resources and quick. Unrecognized transition/animation/effect names are listed item by item in `warnings` (ignored, but honestly reported — never silently dropped) |
+| **Effects mode** | The same timeline DSL is exported via `interchange.ExportOpenFilm` into an OpenFilm Protocol 0.1 project (`film.html` + WebVTT + media), then rendered by [OpenFilm](https://github.com/openfilm/openfilm)'s Playwright Chromium **frame-by-frame** pipeline (MIT, npm runtime dependency `openfilm@1.0.0`, no source copied), supporting web animations and complex motion. Adapter `effects-renderer/render.mjs` + Go `internal/effects.Runner` (JSON-lines progress protocol, `--check` environment self-test); output uses the same storage layout as fast mode. **Noticeably slower and heavier on CPU/RAM than fast mode** (see `doc/render-modes-benchmark.md`); the export drawer shows a cost notice when selected |
+| **Selection & memory** | Two mode cards in the export drawer; the last choice is remembered in `localStorage`; `POST /api/projects/:id/render` takes `mode: fast|effects`. If the effects renderer is unavailable (deps/browser not installed) the API fails loudly with 503 `EFFECTS_RENDERER_UNAVAILABLE` — **no silent fallback** to fast mode |
+| **Two-way warnings** | Fast-only features (denoise / frame interpolation / pitch preservation, ASS caption animations, quality presets) do not apply in effects mode; web animations unsupported by fast mode are reported in the other direction. Both directions land in `renders.warnings`, delivered via status polling and the WS completed message, and listed in the UI after completion |
+
 ### 🌐 Landing Page, Unified Auth & Web Demo
 
 | Part | Implementation |

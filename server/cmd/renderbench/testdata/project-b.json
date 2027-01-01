@@ -1,0 +1,15 @@
+{
+  "version": "1.0", "fps": 30, "duration": 12,
+  "canvas": { "width": 1280, "height": 720 },
+  "tracks": [
+    { "id": "v1", "type": "video", "clips": [
+      { "id": "c1", "assetId": "1", "type": "video", "start": 0, "end": 4, "transition": "叠化", "params": { "animIn": "rise", "denoise": true } },
+      { "id": "c2", "assetId": "2", "type": "video", "start": 4, "end": 8, "transition": "wipeleft", "effectType": "vivid", "params": { "animIn": "fade" } },
+      { "id": "c3", "assetId": "3", "type": "video", "start": 8, "end": 12, "params": { "animIn": "bounce", "animOut": "fade" } }
+    ] },
+    { "id": "t1", "type": "text", "clips": [
+      { "id": "cap1", "type": "text", "start": 0.5, "end": 3.5, "text": "双渲染模式基准", "style": { "animation": "pop", "position": "bottom" } },
+      { "id": "cap2", "type": "text", "start": 6, "end": 10, "text": "OpenFilm × FFmpeg", "style": { "animation": "typewriter", "position": "bottom" } }
+    ] }
+  ]
+}

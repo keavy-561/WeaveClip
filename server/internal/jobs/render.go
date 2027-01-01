@@ -50,6 +50,7 @@ type renderPayload struct {
 	FPS             int               `json:"fps"`
 	Format          string            `json:"format"`
 	Quality         string            `json:"quality"`
+	Mode            string            `json:"mode"`         // fast（默认）| effects（WO17）
 	TimelineJSON    json.RawMessage   `json:"timelineJson"` // 入队时快照（原始 DSL JSON），worker 不回查 DB 也能跑
 	AssetKeys       map[string]string `json:"assetKeys"`    // assetId → 存储对象 key
 }
@@ -67,6 +68,8 @@ type RenderDeps struct {
 	// NotifyFinal 终态（completed/error）专用：阻塞投递不丢弃；nil 时回退 Notify（工单 WO8-15）
 	NotifyFinal  RenderNotifier
 	LoadTimeline func(projectID uint, version int) ([]byte, error)
+	// Effects 特效模式渲染执行器（WO17）；nil 时特效任务明确失败，不静默回退快速模式。
+	Effects EffectsRunner
 }
 
 // repositoryRenderRepo 避免循环依赖的最小接口。
@@ -233,6 +236,10 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	if fmtErr != nil {
 		return fail("invalid render format: %v", fmtErr)
 	}
+	// 特效模式：同一份 DSL 走 OpenFilm 浏览器逐帧管线（WO17）
+	if p.Mode == "effects" {
+		return d.renderEffects(ctx, &p, renderRow, parsed, assetFiles, workDir, notify, notifyFinal, fail)
+	}
 	output := filepath.Join(workDir, fmt.Sprintf("render-%d%s", p.RenderID, ext))
 	plan, err := render.Compile(parsed, assetFiles, render.Options{
 		Width: width, Height: height, FPS: p.FPS, WorkDir: workDir,
@@ -316,6 +323,9 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	renderRow.Progress = 100
 	renderRow.DownloadURL = downloadURL
 	renderRow.FileSize = info.Size()
+	// 快速模式能力边界告警：被忽略/近似的特性逐条记录（WO17）
+	fastWarnings := render.FastModeWarnings(parsed)
+	renderRow.Warnings = marshalWarnings(fastWarnings)
 	now := time.Now()
 	renderRow.CompletedAt = &now
 	if err := d.Renders.Update(renderRow); err != nil {
@@ -324,6 +334,7 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	notifyFinal(map[string]any{
 		"type": "completed", "renderId": p.RenderID, "progress": 100, "downloadUrl": downloadURL,
 		"downloadPath": fmt.Sprintf("/api/renders/%d/download", p.RenderID), "format": formatName,
+		"mode": "fast", "warnings": fastWarnings,
 	})
 	return nil
 }
