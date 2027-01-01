@@ -336,7 +336,7 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] 桌面端：Tauri 2 外壳 + Go sidecar + FFmpeg 随包（`desktop/`）
 - [ ] 桌面安装包 CI 自动构建与代码签名（当前 GitHub App 令牌无 `workflow` 权限，需本地或自建 runner 构建）
 - [ ] 开放邮箱验证码 / Apple / 微信登录（接口已就绪，待配置密钥与前端启用）
-- [ ] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪
+- [x] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪（渲染默认 -14 LUFS `loudnorm`；分析写入 beats / multicam 偏移；生成时按节奏点吸附切点）
 - [ ] 自定义滤镜/转场插件与云端模板协作
 
 ### 🤝 贡献与协议

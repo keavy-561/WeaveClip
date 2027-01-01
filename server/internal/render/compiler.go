@@ -46,16 +46,18 @@ type Plan struct {
 
 // Options 编译选项。
 type Options struct {
-	Width      int
-	Height     int
-	FPS        int
-	WorkDir    string
-	Output     string          // 最终输出文件名（含扩展名）
-	CRF        string          // 保留兼容字段
-	FFmpegPath string          // 可执行文件路径（默认 ffmpeg），Args[0] 使用
-	Format     string          // mp4（默认）| mov | webm
-	Quality    string          // high | mid（默认）| low
-	AssetAudio map[string]bool // assetKey → 是否有音频流（nil 时按非图片推断）
+	Width           int
+	Height          int
+	FPS             int
+	WorkDir         string
+	Output          string          // 最终输出文件名（含扩展名）
+	CRF             string          // 保留兼容字段
+	FFmpegPath      string          // 可执行文件路径（默认 ffmpeg），Args[0] 使用
+	Format          string          // mp4（默认）| mov | webm
+	Quality         string          // high | mid（默认）| low
+	AssetAudio      map[string]bool // assetKey → 是否有音频流（nil 时按非图片推断）
+	TargetLUFS      float64         // 目标综合响度，0 表示默认 -14 LUFS
+	DisableLoudnorm bool            // 关闭响度归一（测试或已母带素材）
 }
 
 // FormatInfo 返回归一化格式名、文件扩展名与 MIME 类型；不支持的格式返回 error。
@@ -470,8 +472,16 @@ func Compile(dsl *ai.DSLTimeline, assetFiles map[string]string, opt Options) (*P
 		audioLabels = append(audioLabels, "["+lbl+"]")
 	}
 
-	chain = append(chain, fmt.Sprintf("%samix=inputs=%d:duration=longest:normalize=0:dropout_transition=0,alimiter=limit=0.95,atrim=duration=%.4f,asetpts=PTS-STARTPTS[aout]",
-		strings.Join(audioLabels, ""), len(audioLabels), totalDuration))
+	// 混音后做 EBU R128 响度归一（默认 -14 LUFS，适合短视频平台），再用限幅防止真峰值削波。
+	loudnorm := "loudnorm=I=-14:TP=-1.5:LRA=11"
+	if opt.TargetLUFS != 0 {
+		loudnorm = fmt.Sprintf("loudnorm=I=%.1f:TP=-1.5:LRA=11", opt.TargetLUFS)
+	}
+	if opt.DisableLoudnorm {
+		loudnorm = "anull"
+	}
+	chain = append(chain, fmt.Sprintf("%samix=inputs=%d:duration=longest:normalize=0:dropout_transition=0,%s,alimiter=limit=0.95,atrim=duration=%.4f,asetpts=PTS-STARTPTS[aout]",
+		strings.Join(audioLabels, ""), len(audioLabels), loudnorm, totalDuration))
 
 	args := append(inputArgs, "-filter_complex", strings.Join(chain, ";"))
 	args = append(args, videoMap...)

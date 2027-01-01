@@ -2,11 +2,16 @@ package storage
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,6 +45,7 @@ type Storage interface {
 type LocalDiskStorage struct {
 	root       string
 	publicBase string // 回环端点对外的基地址，如 http://localhost:8080
+	signKey    string // 非空时预签名 URL 带 HMAC，回环端点拒绝无签名访问
 }
 
 // NewLocalDiskStorage 创建本地磁盘存储；root 目录不存在会自动创建。
@@ -53,6 +59,21 @@ func NewLocalDiskStorage(root, publicBase string) (*LocalDiskStorage, error) {
 	return &LocalDiskStorage{root: root, publicBase: publicBase}, nil
 }
 
+// SetSignKey 启用 mock-storage 预签名。空字符串关闭签名（仅单测）。
+func (s *LocalDiskStorage) SetSignKey(key string) {
+	if s != nil {
+		s.signKey = key
+	}
+}
+
+// SignKey 返回当前签名密钥。
+func (s *LocalDiskStorage) SignKey() string {
+	if s == nil {
+		return ""
+	}
+	return s.signKey
+}
+
 // path 校验 key 并返回绝对路径；禁止越出根目录。
 func (s *LocalDiskStorage) path(key string) (string, error) {
 	clean := filepath.Clean("/" + key) // 以 / 开头再 Clean，去掉 ../ 穿越
@@ -63,22 +84,54 @@ func (s *LocalDiskStorage) path(key string) (string, error) {
 	return filepath.Join(s.root, filepath.FromSlash(rel)), nil
 }
 
-func (s *LocalDiskStorage) mockURL(key string) string {
-	return fmt.Sprintf("%s/api/mock-storage/%s", s.publicBase, key)
+func (s *LocalDiskStorage) mockURL(method, key string, expiry time.Duration) string {
+	base := fmt.Sprintf("%s/api/mock-storage/%s", s.publicBase, key)
+	if s.signKey == "" {
+		return base
+	}
+	if expiry <= 0 {
+		expiry = 15 * time.Minute
+	}
+	exp := time.Now().Add(expiry).Unix()
+	sig := MockStorageSignature(s.signKey, method, key, exp)
+	q := url.Values{}
+	q.Set("exp", strconv.FormatInt(exp, 10))
+	q.Set("sig", sig)
+	return base + "?" + q.Encode()
 }
 
-func (s *LocalDiskStorage) PresignPut(_ context.Context, key string, _ time.Duration) (string, error) {
+func (s *LocalDiskStorage) PresignPut(_ context.Context, key string, expiry time.Duration) (string, error) {
 	if _, err := s.path(key); err != nil {
 		return "", err
 	}
-	return s.mockURL(key), nil
+	return s.mockURL("PUT", key, expiry), nil
 }
 
-func (s *LocalDiskStorage) PresignGet(_ context.Context, key string, _ time.Duration) (string, error) {
+func (s *LocalDiskStorage) PresignGet(_ context.Context, key string, expiry time.Duration) (string, error) {
 	if _, err := s.path(key); err != nil {
 		return "", err
 	}
-	return s.mockURL(key), nil
+	return s.mockURL("GET", key, expiry), nil
+}
+
+// MockStorageSignature 计算 mock-storage 回环 URL 的 HMAC-SHA256 签名。
+func MockStorageSignature(secret, method, key string, exp int64) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = fmt.Fprintf(mac, "%s\n%s\n%d", strings.ToUpper(method), strings.TrimPrefix(key, "/"), exp)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyMockStorageSignature 校验签名与过期时间。
+func VerifyMockStorageSignature(secret, method, key, expRaw, sig string, now time.Time) bool {
+	if secret == "" || sig == "" || expRaw == "" {
+		return false
+	}
+	exp, err := strconv.ParseInt(expRaw, 10, 64)
+	if err != nil || now.Unix() > exp {
+		return false
+	}
+	want := MockStorageSignature(secret, method, key, exp)
+	return hmac.Equal([]byte(want), []byte(sig))
 }
 
 func (s *LocalDiskStorage) Exists(_ context.Context, key string) (bool, int64, error) {

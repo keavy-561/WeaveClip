@@ -127,7 +127,7 @@ npx wrangler deploy
 Go 后端在 `AUTH_MODE=cloudflare` 时：
 
 - 不再注册本地 `/api/auth/register`、`/api/auth/login`；
-- `Auth()` / `WSQueryAuth()` 中间件校验 Worker 签发的 JWT（HS256 / `iss=weaveclip-auth` / `aud=weaveclip` / 必须含 `exp` 与正整数 `sub`）；
+- `Auth()` / `WSQueryAuth()` 中间件校验 Worker 签发的 JWT（ES256 或 HS256 回退 / `iss=weaveclip-auth` / `aud=weaveclip` / 必须含 `exp` 与字符串 `sub`，如 `usr_…` / `demo-user-0001`）；
 - 按 `cf_sub` 查找本地用户，不存在时按邮箱关联已有账号或新建（`role` 仅接受 `demo` / `user`），再把请求映射为本地 `uint user_id`。
 
 ```bash

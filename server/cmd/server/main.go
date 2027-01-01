@@ -71,6 +71,9 @@ func main() {
 		slog.Error("storage init failed", "error", err)
 		os.Exit(1)
 	}
+	if ls, ok := store.(*storage.LocalDiskStorage); ok {
+		ls.SetSignKey(cfg.JWT.Secret)
+	}
 
 	// 生产防护（工单 WO11-06/07）：prod 禁止本地磁盘回落（回落会注册无鉴权直传端点）、
 	// 禁止 MOCK_MODE；CORS 未配置时大声警告
@@ -226,7 +229,7 @@ func main() {
 	if database.IsMockMode() {
 		taskQueue = queue.New("") // 空地址 = 内联执行器
 	} else {
-		taskQueue = queue.New(cfg.Redis.Addr)
+		taskQueue = queue.NewWithAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 	}
 	var taskRepo repository.TaskResultRepository
 	if db != nil {
@@ -268,9 +271,9 @@ func main() {
 		}
 	} else {
 		// worker 跨进程执行：Redis pub/sub → 桥接 → Hub
-		renderNotifier = ws.RedisNotifier(cfg.Redis.Addr)
-		renderNotifyFinal = ws.RedisNotifier(cfg.Redis.Addr)
-		go ws.StartRedisBridge(cfg.Redis.Addr, hub)
+		renderNotifier = ws.RedisNotifierAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
+		renderNotifyFinal = ws.RedisNotifierAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
+		go ws.StartRedisBridgeAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB, hub)
 	}
 	jobs.HandleRender(taskQueue, jobs.RenderDeps{
 		Renders:     renderRepo,
@@ -298,7 +301,7 @@ func main() {
 
 		// 本地磁盘存储的回环直传端点（仅 mock 存储模式注册）
 		if mockStorageRoot != "" {
-			msHandler := handler.NewMockStorageHandler(mockStorageRoot)
+			msHandler := handler.NewMockStorageHandler(mockStorageRoot, cfg.JWT.Secret)
 			api.Any("/mock-storage/*key", msHandler.Handle)
 		}
 
@@ -362,6 +365,10 @@ func main() {
 	}
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
+	if env == "desktop" {
+		// 桌面 sidecar 只对本机开放，避免局域网直接打到未走网关的 API / mock-storage。
+		addr = fmt.Sprintf("127.0.0.1:%d", cfg.Server.Port)
+	}
 	slog.Info("server starting", "addr", addr, "env", env, "mode", cfg.Server.Mode)
 
 	// 优雅停机（工单 WO11-03）：SIGINT/SIGTERM 后停止接收新请求，等待在途请求完成（15s 上限）

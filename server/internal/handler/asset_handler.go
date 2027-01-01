@@ -176,7 +176,8 @@ type ConfirmAssetReq struct {
 
 // Confirm POST /api/projects/:id/assets/confirm（工单 B06）
 func (h *AssetHandler) Confirm(c *gin.Context) {
-	if _, ok := parseIDParam(c); !ok {
+	projectID, ok := parseIDParam(c)
+	if !ok {
 		return
 	}
 	var req ConfirmAssetReq
@@ -184,7 +185,7 @@ func (h *AssetHandler) Confirm(c *gin.Context) {
 		BadRequest(c, "invalid request body")
 		return
 	}
-	asset, err := h.uploads.Confirm(req.AssetID, currentUserID(c))
+	asset, err := h.uploads.Confirm(projectID, req.AssetID, currentUserID(c))
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrAssetNotFound):
@@ -223,7 +224,8 @@ func (h *AssetHandler) Delete(c *gin.Context) {
 		InternalError(c, "failed to delete asset")
 		return
 	}
-	c.JSON(http.StatusNoContent, gin.H{})
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }
 
 // MockAssets returns the initial mock asset list for mock mode.

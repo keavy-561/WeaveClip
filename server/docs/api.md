@@ -119,6 +119,14 @@ Base URL: `/api`
 
 ## 受保护端点（需 Bearer Token）
 
+### `GET /api/settings/ai`
+
+读取当前用户的 BYOK 模型配置。密钥只返回脱敏值。响应同时包含扁平字段（`kind` / `baseUrl` / `apiKey` / `model`）与嵌套 `setting`，兼容网页设置面板。
+
+### `PUT /api/settings/ai`
+
+保存 BYOK 配置。请求体：`{ "kind": "openai"|"anthropic", "baseUrl": "...", "apiKey": "...", "model": "..." }`。`apiKey` 留空表示沿用已保存密钥。
+
 ### `GET /api/projects`
 
 获取当前用户项目列表。
@@ -613,3 +621,4 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 | 日期 | 版本 | 变更内容 |
 |---|---|---|
 | 2026-09-19 | v1.1 | 更新为目标契约：补齐 PATCH /projects/:id、素材 presign/confirm、timeline 版本化 GET/PUT、analyze/analysis、generate/generations（含 need_input 追问）、chat、render/renders 与 WebSocket 渲染进度端点契约；按 D1 注明单步素材注册为 mock/调试用途；按 D2 统一 WS 路径参数为 :renderId；路径参数统一为 :id；错误码表新增 422。 |
+| 2027-01-01 | v1.2 | 补记已实现端点：`GET/PUT /api/settings/ai`（BYOK，响应同时提供扁平字段与 `setting`）、`GET /api/assets/:id/stream`、`GET /api/projects/:id/timeline/versions`、`GET /api/renders/:id/download`、chat `dryRun`/`stream` SSE、generate 的 `aspectRatio`/`durationSec`/`autoCaption`/`autoMusic`。分析任务额外写入 `beats` 与 `multicam`；渲染默认启用 -14 LUFS 响度归一。 |

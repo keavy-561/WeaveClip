@@ -316,7 +316,7 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] Desktop app: Tauri 2 shell + Go sidecar + bundled FFmpeg (`desktop/`)
 - [ ] Automated desktop builds in CI and code signing (the current GitHub App token lacks the `workflow` scope; build locally or on a self-hosted runner)
 - [ ] Enable email OTP / Apple / WeChat sign-in (APIs ready; awaiting keys and frontend enablement)
-- [ ] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts
+- [x] Automatic loudness normalization (LUFS), multi-cam alignment and beat-synced auto cuts (render defaults to -14 LUFS `loudnorm`; analysis stores beats / multicam offsets; generate snaps cuts to beats)
 - [ ] Custom filter/transition plugins and cloud template collaboration
 
 ### 🤝 Contributing & License

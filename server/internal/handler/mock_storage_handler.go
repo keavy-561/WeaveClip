@@ -6,20 +6,24 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/weaveclip/server/internal/storage"
 )
 
 // MockStorageHandler 本地磁盘存储的回环端点：
 // LocalDiskStorage 预签名返回 /api/mock-storage/<key>，浏览器直传 PUT 到这里。
 // 仅在 mock/本地磁盘存储模式下注册，供开发与冒烟环境跑通 presign 直传链路。
 type MockStorageHandler struct {
-	root string
+	root    string
+	signKey string
 }
 
-// NewMockStorageHandler 创建回环存储处理器。
-func NewMockStorageHandler(root string) *MockStorageHandler {
-	return &MockStorageHandler{root: root}
+// NewMockStorageHandler 创建回环存储处理器。signKey 非空时要求 URL 携带未过期 HMAC。
+func NewMockStorageHandler(root, signKey string) *MockStorageHandler {
+	return &MockStorageHandler{root: root, signKey: signKey}
 }
 
 // resolve 把 key 解析为根目录内的安全路径，越界返回空串。
@@ -32,9 +36,27 @@ func (h *MockStorageHandler) resolve(key string) string {
 	return filepath.Join(h.root, filepath.FromSlash(rel))
 }
 
+func (h *MockStorageHandler) authorize(c *gin.Context, key string) bool {
+	if h.signKey == "" {
+		return true
+	}
+	rel := strings.TrimPrefix(key, "/")
+	if storage.VerifyMockStorageSignature(h.signKey, c.Request.Method, rel, c.Query("exp"), c.Query("sig"), time.Now()) {
+		return true
+	}
+	c.JSON(http.StatusForbidden, gin.H{
+		"success": false, "code": "FORBIDDEN",
+		"message": "invalid or expired storage signature", "request_id": "",
+	})
+	return false
+}
+
 // Handle 按 method 分发 PUT / GET / DELETE。
 func (h *MockStorageHandler) Handle(c *gin.Context) {
 	key := c.Param("key")
+	if !h.authorize(c, key) {
+		return
+	}
 	switch c.Request.Method {
 	case http.MethodPut:
 		h.put(c, key)
@@ -114,4 +136,5 @@ func (h *MockStorageHandler) delete(c *gin.Context, key string) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }

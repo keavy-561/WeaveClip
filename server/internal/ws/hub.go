@@ -90,6 +90,11 @@ func (h *Hub) BroadcastBlocking(renderID string, payload any, timeout time.Durat
 		slog.Error("ws broadcast marshal", "renderId", renderID, "error", err)
 		return
 	}
+	h.BroadcastBlockingRaw(renderID, data, timeout)
+}
+
+// BroadcastBlockingRaw 与 BroadcastBlocking 相同，但接收已序列化的 JSON（Redis 桥接终态用）。
+func (h *Hub) BroadcastBlockingRaw(renderID string, data []byte, timeout time.Duration) {
 	deadline := time.After(timeout)
 	h.mu.RLock()
 	defer h.mu.RUnlock()

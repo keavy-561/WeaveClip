@@ -53,6 +53,35 @@ func TestPostProcessDSLEnrichesCanvasCaptionsAndBGM(t *testing.T) {
 	}
 }
 
+func TestPostProcessDSLSnapsCutsToBeats(t *testing.T) {
+	rawDoc := ai.DSLTimeline{
+		Version: "1.0", FPS: 30, Duration: 4,
+		Canvas: ai.DSLCanvas{Width: 1080, Height: 1920},
+		Tracks: []ai.DSLTrack{{
+			ID: "v1-main", Type: "video",
+			Clips: []ai.DSLClip{
+				{ID: "c1", AssetID: "10", Type: "video", Start: 0, End: 1.95, TrimIn: 0, TrimOut: 1.95},
+				{ID: "c2", AssetID: "10", Type: "video", Start: 1.95, End: 4, TrimIn: 1.95, TrimOut: 4},
+			},
+		}},
+	}
+	raw, _ := json.Marshal(rawDoc)
+	off := false
+	all := []model.Asset{{
+		ID: 99, Type: "audio", Duration: 8,
+		Analysis: datatypes.JSON(`{"beats":{"times":[0,1,2,3,4],"bpm":120}}`),
+	}}
+	svc := &GenerateService{}
+	out := svc.postProcessDSL(raw, nil, all, GenerateOptions{AutoCaption: &off, AutoMusic: &off})
+	var doc ai.DSLTimeline
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Tracks[0].Clips[0].End != 2 {
+		t.Fatalf("expected beat-snapped cut at 2s, got %v", doc.Tracks[0].Clips[0].End)
+	}
+}
+
 func TestPostProcessDSLReusesExistingEmptyAudioTrack(t *testing.T) {
 	rawDoc := ai.DSLTimeline{
 		Version: "1.0", FPS: 30, Duration: 6,
