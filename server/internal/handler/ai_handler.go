@@ -12,11 +12,28 @@ import (
 // AIHandler 项目无关的 AI 辅助能力（如四幕大纲创作）。
 type AIHandler struct {
 	llm ai.LLMClient
+	// llmResolver 按用户解析 BYOK 模型（返回 nil 时回退 h.llm）
+	llmResolver func(userID uint) ai.LLMClient
 }
 
 // NewAIHandler 创建 AI 辅助 handler。
 func NewAIHandler(llm ai.LLMClient) *AIHandler {
 	return &AIHandler{llm: llm}
+}
+
+// SetLLMResolver 注入按用户解析的 BYOK 模型（/ai/outline 使用）。
+func (h *AIHandler) SetLLMResolver(fn func(userID uint) ai.LLMClient) {
+	h.llmResolver = fn
+}
+
+// llmFor 返回本次请求使用的模型：优先用户 BYOK，其次服务端全局配置。
+func (h *AIHandler) llmFor(userID uint) ai.LLMClient {
+	if h.llmResolver != nil {
+		if l := h.llmResolver(userID); l != nil {
+			return l
+		}
+	}
+	return h.llm
 }
 
 type outlineReq struct {
@@ -117,11 +134,12 @@ func (h *AIHandler) Outline(c *gin.Context) {
 	if req.Ratio == "" {
 		req.Ratio = "16:9"
 	}
-	if h.llm == nil {
+	llm := h.llmFor(currentUserID(c))
+	if llm == nil {
 		c.JSON(200, heuristicOutline(req))
 		return
 	}
-	if _, isMock := h.llm.(*ai.MockLLM); isMock {
+	if _, isMock := llm.(*ai.MockLLM); isMock {
 		c.JSON(200, heuristicOutline(req))
 		return
 	}
@@ -138,7 +156,7 @@ func (h *AIHandler) Outline(c *gin.Context) {
 要求：必须恰好 4 个场景，构成起承转合，durationSec 之和等于用户指定总时长。` + langRule
 	user := fmt.Sprintf("创作需求：%s\n画幅：%s\n总时长：%.1f 秒\n风格：%s", req.Prompt, req.Ratio, dur, req.Style)
 	var out outlineResp
-	if err := ai.CompleteJSON(c.Request.Context(), h.llm, system, user, &out); err != nil {
+	if err := ai.CompleteJSON(c.Request.Context(), llm, system, user, &out); err != nil {
 		c.JSON(502, gin.H{"error": "LLM returned invalid outline JSON"})
 		return
 	}

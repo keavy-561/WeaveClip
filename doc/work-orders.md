@@ -655,6 +655,21 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 
 **申报（本轮未做，随真实联调排期）**：Asynq 重试耗尽的统一终态钩子（panic/永久错误已显式落终态，仅瞬态错误×3 耗尽的极端路径仍需对账）；全仓错误映射 errors.Is 化（本轮覆盖 asset/auth/render 链路）；性能基准测试。
 
+## 17. 第十一轮（WO12，2027-01-01）：BYOK 全链路 + 渲染补全
+
+后端核查发现的 4 个实质性缺口全部修复：
+
+| 编号 | 问题 | 修复 |
+|---|---|---|
+| WO12-01 | BYOK 只接进 AI 对话：`/generate`、`/ai/outline`、Whisper 转写仍用服务端全局 Key（无全局 Key 时启发式假生成） | `AISettingsService` 新增 `RawGet` / `LLMClientFor` / `WhisperConfigFor`；`GenerateService` 按用户解析 Pipeline 与 Whisper（生成前补转写）；`AIHandler` 按用户解析大纲模型；`/analyze` 任务按项目属主解析 Whisper（server 与 worker 均装配）；未配置回退全局 |
+| WO12-02 | 主视频轨 `params.opacity` / `params.cutout` 在成片里不生效（仅画中画分支处理） | 主轨新增画布叠层路径：`chromakey` 抠像、`colorchannelmixer=aa` 不透明度、`format=rgba` alpha 合成；e2e 真片校验中心像素 |
+| WO12-03 | 动画半成品：`上浮` / `渐显放大` 被当成普通淡入淡出；字幕 `style.animation` 后端不读 | 上浮 = overlay y 位移表达式（入场从下方滑入 / 出场上滑）+ alpha 渐显；渐显放大 = `scale eval=frame` 逐帧 88%→100%（出场 100%→110%）；ASS 字幕支持 `fadeIn`（`\fad`）、`pop`（缩放回弹）、`typewriter`（逐字前缀事件） |
+| WO12-04 | 保存丢 `effectType`，且无渲染 | DSL 片段新增 `effectType`；后端映射 FFmpeg：`vivid`=`eq=saturation=1.4`、`mono`=`hue=s=0`、`vintage`=棕褐 `colorchannelmixer`+对比度 0.95；前端素材库「特效」面板新增 鲜艳/黑白/怀旧 选择、预览 CSS filter 同步、适配器往返保留；品牌色 localStorage 持久化；`api.md` 过期"待实现"表述与 BYOK/渲染要素说明同步 |
+
+**申报（仍未做，非纯代码可完成）**：云端模板 API（当前模板为前端静态数据）、桌面安装包 CI 构建与签名（缺 Apple 开发者证书与 workflow 权限）、支付后端（UI 2.0 定价页已撤）、Apple/微信登录开放（接口就绪，按产品要求保持禁用）、Asynq 队列监控 UI / metrics / 100+ 片段压测。
+
+---
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -678,3 +693,4 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | 2026-09-20 | v2.5 | 第十轮（WO11，§16）：生产化收口——Dockerfile×2/compose 应用服务/nginx（TLS 预置）/优雅停机/BodyLimit+RateLimit/JWT 占位符与 MOCK_MODE 生产 fail-fast/CORS 告警/备份脚本/验收 checklist 勾选 38 项。生产化 Tier A 阻断项全部关闭；T01 ESLint（锁文件限制）与 T03 性能基准申报未做。 |
 | 2026-09-20 | v2.6 | WO8-14~20 健壮性 P2 全部修复：上传孤儿清理+confirm 幂等+PUT 15min、WS 心跳/写超时/终态阻塞投递、mock-storage 流式写盘、LLM 截断检测+16k tokens、analyze/render panic 终态回写、错误映射 errors.Is 化（404/500/409）、渲染 URL 现签、SRT/ffprobe/fetch/http.Get/migrate 边界修正。账本功能+健壮性工单全部关闭。 |
 | 2026-09-19 | v1.4 | 第二轮实施完成 10/12：前端五件套+转录/版本历史 UI+GORM 集成测试+Vision+安全 job+关键测试推送，CI 全绿；遗留 WO2-10 部分（ExportDialog/Generate 测试）与 WO2-11（性能/响应式）。 |
+| 2027-01-01 | v2.7 | 第十一轮（WO12，§17）：后端核查 4 个实质缺口全部修复——BYOK 扩展到 `/generate`、`/ai/outline`、Whisper（生成 + `/analyze`）；主轨不透明度/抠像进入 FFmpeg 成片；上浮/渐显放大动画与字幕 fadeIn/pop/typewriter 真实渲染；`effectType` 特效（vivid/mono/vintage）前后端打通并接 UI 与预览；品牌色持久化；README/api.md 同步。 |

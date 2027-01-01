@@ -237,11 +237,12 @@ func Compile(dsl *ai.DSLTimeline, assetFiles map[string]string, opt Options) (*P
 		if eqStr := buildEqFilter(clip.Brightness, clip.Contrast); eqStr != "" {
 			base = append(base, eqStr)
 		}
+		base = append(base, clipEffectFilters(clip.EffectType)...)
 		base = append(base, animFilters(clip, tlDur)...)
 		base = append(base, fmt.Sprintf("fps=%d", opt.FPS), "settb=AVTB")
 
-		if needsCanvasTransform(clip) {
-			// 主轨变换（缩放/位移/旋转）通过叠到黑色画布实现
+		if needsCanvasLayer(clip) {
+			// 主轨变换（缩放/位移/旋转）、抠像、不透明度与位移动画/缩放动画都通过叠到黑色画布实现
 			chain = append(chain, fmt.Sprintf("color=c=black:s=%dx%d:r=%d:d=%.3f,settb=AVTB,format=yuv420p[cvbg%d]",
 				opt.Width, opt.Height, opt.FPS, tlDur, i))
 			layer := videoBaseFilters(clip, src, trimIn, srcDur, tlDur)
@@ -249,20 +250,36 @@ func Compile(dsl *ai.DSLTimeline, assetFiles map[string]string, opt Options) (*P
 			if eqStr := buildEqFilter(clip.Brightness, clip.Contrast); eqStr != "" {
 				layer = append(layer, eqStr)
 			}
-			layer = append(layer, animFilters(clip, tlDur)...)
+			layer = append(layer, clipEffectFilters(clip.EffectType)...)
+			if clipCutoutEnabled(clip) {
+				cutColor := sanitizeHexColor(strings.TrimPrefix(clip.ParamString("cutoutColor", "00FF00"), "#"), "00FF00")
+				layer = append(layer, fmt.Sprintf("chromakey=0x%s:similarity=0.18:blend=0.05", cutColor))
+			}
+			layer = append(layer, "format=rgba")
 			sFactor := clip.ParamFloat("scale", 100) / 100.0
 			if sFactor < 0.1 {
 				sFactor = 0.1
 			}
-			layer = append(layer, fmt.Sprintf("scale=trunc(iw*%.4f/2)*2:trunc(ih*%.4f/2)*2", sFactor, sFactor), "format=argb")
+			if zoomExpr := animZoomScaleExpr(clip, tlDur); zoomExpr != "" {
+				expr := fmt.Sprintf("%.4f*(%s)", sFactor, zoomExpr)
+				layer = append(layer, fmt.Sprintf("scale=w='trunc(iw*(%s)/2)*2':h='trunc(ih*(%s)/2)*2':eval=frame", expr, expr))
+			} else {
+				layer = append(layer, fmt.Sprintf("scale=trunc(iw*%.4f/2)*2:trunc(ih*%.4f/2)*2", sFactor, sFactor))
+			}
 			if rot := clip.ParamFloat("rotate", 0); math.Abs(rot) > 0.01 {
 				layer = append(layer, fmt.Sprintf("rotate=%.5f:fillcolor=none:ow=iw:oh=ih", rot*math.Pi/180.0))
 			}
+			if op := clipOpacityFactor(clip); op < 0.999 {
+				layer = append(layer, fmt.Sprintf("colorchannelmixer=aa=%.3f", op))
+			}
+			layer = append(layer, canvasAnimFadeFilters(clip, tlDur)...)
 			layer = append(layer, fmt.Sprintf("fps=%d", opt.FPS), "settb=AVTB")
 			chain = append(chain, fmt.Sprintf("[%d:v]%s[cvfg%d]", inputIdx[clipAssetKey(clip)], strings.Join(layer, ","), i))
 			px := clip.ParamFloat("posX", 0)
 			py := clip.ParamFloat("posY", 0)
-			chain = append(chain, fmt.Sprintf("[cvbg%d][cvfg%d]overlay=x=(W-w)/2+%.1f:y=(H-h)/2+%.1f:eof_action=pass:shortest=1[cvout%d]", i, i, px, py, i))
+			risePx := math.Round(float64(opt.Height) * 0.07)
+			overlayY := animRiseOverlayY(clip, tlDur, py, risePx)
+			chain = append(chain, fmt.Sprintf("[cvbg%d][cvfg%d]overlay=x=(W-w)/2+%.1f:y='%s':eof_action=pass:shortest=1[cvout%d]", i, i, px, overlayY, i))
 			chain = append(chain, fmt.Sprintf("[cvout%d]trim=duration=%.4f,setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p[v%d]", i, tlDur, i))
 			continue
 		}
@@ -342,6 +359,7 @@ func Compile(dsl *ai.DSLTimeline, assetFiles map[string]string, opt Options) (*P
 		if eqStr := buildEqFilter(clip.Brightness, clip.Contrast); eqStr != "" {
 			filters = append(filters, eqStr)
 		}
+		filters = append(filters, clipEffectFilters(clip.EffectType)...)
 		filters = append(filters, fmt.Sprintf("fps=%d", opt.FPS), "settb=AVTB")
 		if clip.ParamBool("cutout", false) || clip.ParamFloat("cutout", 0) != 0 {
 			cutColor := sanitizeHexColor(strings.TrimPrefix(clip.ParamString("cutoutColor", "00FF00"), "#"), "00FF00")
@@ -571,31 +589,131 @@ func needsCanvasTransform(c *ai.DSLClip) bool {
 		c.ParamFloat("posX", 0) != 0 || c.ParamFloat("posY", 0) != 0
 }
 
-func animFilters(c *ai.DSLClip, tlDur float64) []string {
-	var out []string
-	inName := strings.ToLower(strings.TrimSpace(c.ParamString("animIn", "none")))
-	outName := strings.ToLower(strings.TrimSpace(c.ParamString("animOut", "none")))
-	fadeIn := isFadeAnim(inName)
-	fadeOut := isFadeAnim(outName)
+// 片段动画语义（对应检查器「动画」tab 的 淡入淡出 / 上浮 / 渐显放大）。
+const (
+	animKindNone = iota
+	animKindFade
+	animKindRise
+	animKindZoom
+)
+
+func classifyAnim(v string) int {
+	s := strings.ToLower(strings.TrimSpace(v))
+	switch {
+	case s == "" || s == "none" || s == "无":
+		return animKindNone
+	case strings.Contains(s, "rise") || strings.Contains(s, "上浮") || strings.Contains(s, "slide"):
+		return animKindRise
+	case strings.Contains(s, "zoom") || strings.Contains(s, "放大") || strings.Contains(s, "scale"):
+		return animKindZoom
+	case strings.Contains(s, "fade") || strings.Contains(s, "淡入") || strings.Contains(s, "淡出") || strings.Contains(s, "渐显"):
+		return animKindFade
+	default:
+		return animKindNone
+	}
+}
+
+// animWindow 入场/出场动画时长（秒）：固定 0.35s，且不超过片段时长的 40%。
+func animWindow(tlDur float64) float64 {
 	d := 0.35
 	if tlDur*0.4 < d {
 		d = tlDur * 0.4
 	}
-	if fadeIn && d > 0.05 {
+	return d
+}
+
+func clipCutoutEnabled(c *ai.DSLClip) bool {
+	return c.ParamBool("cutout", false) || c.ParamFloat("cutout", 0) != 0
+}
+
+func clipOpacityFactor(c *ai.DSLClip) float64 {
+	op := c.ParamFloat("opacity", 100) / 100.0
+	if op < 0 {
+		return 0
+	}
+	if op > 1 {
+		return 1
+	}
+	return op
+}
+
+// hasMotionAnim 是否带位移（上浮）或缩放（渐显放大）动画——需要叠到画布上才能实现。
+func hasMotionAnim(c *ai.DSLClip) bool {
+	inK := classifyAnim(c.ParamString("animIn", "none"))
+	outK := classifyAnim(c.ParamString("animOut", "none"))
+	return inK == animKindRise || inK == animKindZoom || outK == animKindRise || outK == animKindZoom
+}
+
+// needsCanvasLayer 主轨片段是否需要叠到黑画布上合成（变换 / 抠像 / 不透明度 / 位移或缩放动画）。
+func needsCanvasLayer(c *ai.DSLClip) bool {
+	return needsCanvasTransform(c) || clipCutoutEnabled(c) || clipOpacityFactor(c) < 0.999 || hasMotionAnim(c)
+}
+
+// animFilters 非画布路径（普通主轨片段）的淡入淡出：fade 动画才适用。
+func animFilters(c *ai.DSLClip, tlDur float64) []string {
+	var out []string
+	inKind := classifyAnim(c.ParamString("animIn", "none"))
+	outKind := classifyAnim(c.ParamString("animOut", "none"))
+	d := animWindow(tlDur)
+	if inKind == animKindFade && d > 0.05 {
 		out = append(out, fmt.Sprintf("fade=t=in:st=0:d=%.3f", d))
 	}
-	if fadeOut && d > 0.05 && tlDur > d {
+	if outKind == animKindFade && d > 0.05 && tlDur > d {
 		out = append(out, fmt.Sprintf("fade=t=out:st=%.3f:d=%.3f", tlDur-d, d))
 	}
 	return out
 }
 
-func isFadeAnim(v string) bool {
-	if v == "" || v == "none" || v == "无" {
-		return false
+// canvasAnimFadeFilters 画布路径（rgba 图层）的透明度渐变：淡入淡出/上浮/渐显放大都带渐显渐隐。
+func canvasAnimFadeFilters(c *ai.DSLClip, tlDur float64) []string {
+	var out []string
+	inKind := classifyAnim(c.ParamString("animIn", "none"))
+	outKind := classifyAnim(c.ParamString("animOut", "none"))
+	d := animWindow(tlDur)
+	if inKind != animKindNone && d > 0.05 {
+		out = append(out, fmt.Sprintf("fade=t=in:st=0:d=%.3f:alpha=1", d))
 	}
-	return strings.Contains(v, "fade") || strings.Contains(v, "淡入") || strings.Contains(v, "zoom") ||
-		strings.Contains(v, "渐显") || strings.Contains(v, "rise") || strings.Contains(v, "上浮")
+	if outKind != animKindNone && d > 0.05 && tlDur > d {
+		out = append(out, fmt.Sprintf("fade=t=out:st=%.3f:d=%.3f:alpha=1", tlDur-d, d))
+	}
+	return out
+}
+
+// animZoomScaleExpr 返回缩放动画的缩放系数表达式（关于 t 的函数，供 scale eval=frame 使用）；
+// 无缩放动画返回空串。入场：88% → 100%；出场：100% → 110%。
+func animZoomScaleExpr(c *ai.DSLClip, tlDur float64) string {
+	inKind := classifyAnim(c.ParamString("animIn", "none"))
+	outKind := classifyAnim(c.ParamString("animOut", "none"))
+	d := animWindow(tlDur)
+	if d <= 0.05 {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	if inKind == animKindZoom {
+		parts = append(parts, fmt.Sprintf("(0.88+0.12*min(t/%.3f,1))", d))
+	}
+	if outKind == animKindZoom && tlDur > d {
+		parts = append(parts, fmt.Sprintf("(1+0.10*max(0,min((t-%.3f)/%.3f,1)))", tlDur-d, d))
+	}
+	return strings.Join(parts, "*")
+}
+
+// animRiseOverlayY 返回 overlay 的 y 表达式：在基础居中位置加上上浮位移（入场从下方 risePx 滑入，出场向上滑出）。
+func animRiseOverlayY(c *ai.DSLClip, tlDur, py, risePx float64) string {
+	expr := fmt.Sprintf("(H-h)/2+%.1f", py)
+	inKind := classifyAnim(c.ParamString("animIn", "none"))
+	outKind := classifyAnim(c.ParamString("animOut", "none"))
+	d := animWindow(tlDur)
+	if d <= 0.05 || risePx <= 0 {
+		return expr
+	}
+	if inKind == animKindRise {
+		expr += fmt.Sprintf("+%.1f*(1-min(t/%.3f,1))", risePx, d)
+	}
+	if outKind == animKindRise && tlDur > d {
+		expr += fmt.Sprintf("-%.1f*max(0,min((t-%.3f)/%.3f,1))", risePx, tlDur-d, d)
+	}
+	return expr
 }
 
 func normalizeTransition(raw string) string {
@@ -700,13 +818,14 @@ func sanitizeHexColor(s, fallback string) string {
 
 // Caption 字幕条目（按出现顺序）。
 type Caption struct {
-	Start    float64
-	End      float64
-	Text     string
-	Font     string
-	Size     int
-	Color    string // #RRGGBB
-	Position string // top | center | bottom（默认 bottom）
+	Start     float64
+	End       float64
+	Text      string
+	Font      string
+	Size      int
+	Color     string // #RRGGBB
+	Position  string // top | center | bottom（默认 bottom）
+	Animation string // none | fadeIn | typewriter | pop
 }
 
 // SRT 渲染 SRT 内容（保留导出供外部调用）。
@@ -766,12 +885,61 @@ func ASS(captions []Caption, width, height int) string {
 		if assColor := assColorHex(c.Color); assColor != "" {
 			tags += "\\c" + assColor + "&"
 		}
+		switch strings.ToLower(strings.TrimSpace(c.Animation)) {
+		case "fadein":
+			// 渐显：开场 250ms 淡入
+			tags += "\\fad(250,0)"
+		case "pop":
+			// 弹出：从 0 放大到 100% 并略微回落
+			tags += "\\fscx0\\fscy0\\t(0,160,\\fscx112\\fscy112)\\t(160,260,\\fscx100\\fscy100)"
+		case "typewriter":
+			// 打字机：按字符逐个显现（拆成多条递增前缀的 Dialogue 事件）
+			writeTypewriterEvents(&sb, c, tags)
+			continue
+		}
 		if tags != "" {
 			text = "{" + tags + "}" + text
 		}
 		fmt.Fprintf(&sb, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n", assTime(c.Start), assTime(c.End), text)
 	}
 	return sb.String()
+}
+
+// writeTypewriterEvents 打字机字幕：按字符均匀拆分成递增前缀的 Dialogue 事件，
+// 全部字符显现耗时不超过片段时长的 50%（每字 20–80ms）。
+func writeTypewriterEvents(sb *strings.Builder, c Caption, tags string) {
+	runes := []rune(assEscape(c.Text))
+	if len(runes) <= 1 || c.End <= c.Start {
+		line := string(runes)
+		if tags != "" {
+			line = "{" + tags + "}" + line
+		}
+		fmt.Fprintf(sb, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n", assTime(c.Start), assTime(c.End), line)
+		return
+	}
+	dur := c.End - c.Start
+	step := math.Min(0.08, dur*0.5/float64(len(runes)))
+	if step < 0.02 {
+		step = 0.02
+	}
+	for i := 1; i <= len(runes); i++ {
+		st := c.Start + float64(i-1)*step
+		if st >= c.End {
+			break
+		}
+		en := c.End
+		if i < len(runes) {
+			en = c.Start + float64(i)*step
+			if en > c.End {
+				en = c.End
+			}
+		}
+		line := string(runes[:i])
+		if tags != "" {
+			line = "{" + tags + "}" + line
+		}
+		fmt.Fprintf(sb, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n", assTime(st), assTime(en), line)
+	}
 }
 
 func assTime(t float64) string {
@@ -838,6 +1006,9 @@ func collectCaptions(dsl *ai.DSLTimeline) []Caption {
 				if v, ok := clip.Style["font"].(string); ok {
 					c.Font = v
 				}
+				if v, ok := clip.Style["animation"].(string); ok {
+					c.Animation = strings.ToLower(strings.TrimSpace(v))
+				}
 			}
 			captions = append(captions, c)
 		}
@@ -867,6 +1038,25 @@ func firstVideoTrack(dsl *ai.DSLTimeline) *ai.DSLTrack {
 		}
 	}
 	return best
+}
+
+// clipEffectFilters 把画面氛围特效（effectType）映射为 FFmpeg 滤镜链；none/未知值返回空。
+// vivid 鲜艳：提高饱和度；mono 黑白：去色；vintage 怀旧：棕褐分离色调 + 轻微降对比。
+func clipEffectFilters(effectType string) []string {
+	switch strings.ToLower(strings.TrimSpace(effectType)) {
+	case "vivid":
+		return []string{"eq=saturation=1.4"}
+	case "mono":
+		return []string{"hue=s=0"}
+	case "vintage":
+		return []string{
+			"format=rgb24",
+			"colorchannelmixer=rr=0.393:rg=0.769:rb=0.189:gr=0.349:gg=0.686:gb=0.168:br=0.272:bg=0.534:bb=0.131",
+			"eq=contrast=0.95",
+			"format=yuv420p",
+		}
+	}
+	return nil
 }
 
 // buildEqFilter 把前端亮度/对比度（百分比偏移，0 为中性）换算为 FFmpeg eq 滤镜量纲。

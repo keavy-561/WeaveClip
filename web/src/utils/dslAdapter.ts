@@ -55,6 +55,7 @@ export const backendToFront = (dsl: BackendDSL): VideoDSL => ({
         transition: c.transition != null ? String(c.transition) : undefined,
         brightness: c.brightness != null ? Number(c.brightness) : undefined,
         contrast: c.contrast != null ? Number(c.contrast) : undefined,
+        effectType: c.effectType != null && String(c.effectType) !== '' ? String(c.effectType) : undefined,
         params: c.params && typeof c.params === 'object' && !Array.isArray(c.params)
           ? ({ ...(c.params as Record<string, unknown>) }) : undefined,
         style: c.style && typeof c.style === 'object' && !Array.isArray(c.style)
@@ -178,6 +179,7 @@ export const frontToBackend = (dsl: VideoDSL): Record<string, unknown> => {
             if (c.text !== undefined) clip.text = c.text;
             if (c.brightness !== undefined) clip.brightness = c.brightness;
             if (c.contrast !== undefined) clip.contrast = c.contrast;
+            if (c.effectType !== undefined && c.effectType !== 'none') clip.effectType = c.effectType;
             if (c.transition !== undefined) clip.transition = c.transition;
             if (c.params && Object.keys(c.params).length > 0) clip.params = c.params;
             if (c.style) clip.style = c.style;

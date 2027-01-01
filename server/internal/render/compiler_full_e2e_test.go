@@ -141,3 +141,82 @@ func TestFullRender_FormatsAndCutout(t *testing.T) {
 		})
 	}
 }
+
+func frameRGBAt(t *testing.T, ff, file string, atSec float64, w, h int) []byte {
+	t.Helper()
+	cmd := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", atSec), "-i", file,
+		"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(out), w*h*3, "decoded frame too small")
+	return out
+}
+
+// TestFullRender_MainTrackOpacityCutoutAndAnim 验证主轨不透明度、色度抠像与上浮/渐显放大动画真实出片生效。
+func TestFullRender_MainTrackOpacityCutoutAndAnim(t *testing.T) {
+	if os.Getenv("WEAVECLIP_FFMPEG_E2E") != "1" {
+		t.Skip("set WEAVECLIP_FFMPEG_E2E=1 to run real ffmpeg e2e tests")
+	}
+	ff, err := exec.LookPath("ffmpeg")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	red := filepath.Join(dir, "red.mp4")
+	green := filepath.Join(dir, "green.mp4")
+	require.NoError(t, exec.Command(ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:d=3:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", red).Run())
+	require.NoError(t, exec.Command(ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x00FF00:s=320x180:d=3:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", green).Run())
+	opts := func(name string) Options {
+		return Options{Width: 320, Height: 180, FPS: 24, WorkDir: dir, Output: filepath.Join(dir, name)}
+	}
+	idx := func(buf []byte, x, y int) (int, int, int) {
+		i := (y*320 + x) * 3
+		return int(buf[i]), int(buf[i+1]), int(buf[i+2])
+	}
+
+	t.Run("opacity", func(t *testing.T) {
+		raw := `{"version":"1.0","fps":24,"duration":2,"canvas":{"width":320,"height":180},"tracks":[
+		  {"id":"v1-main","type":"video","clips":[{"id":"c1","assetId":"1","type":"video","start":0,"end":2,"trimIn":0,"params":{"opacity":50}}]}]}`
+		_, out := runCompileAndRender(t, raw, map[string]string{"1": red}, map[string]bool{"1": false}, opts("opacity.mp4"))
+		r, g, b := idx(frameRGBAt(t, ff, out, 1.0, 320, 180), 160, 90)
+		assert.True(t, r >= 90 && r <= 180, "50%% opacity red should be ~128, got %d", r)
+		assert.Less(t, g, 40)
+		assert.Less(t, b, 40)
+	})
+
+	t.Run("cutout", func(t *testing.T) {
+		raw := `{"version":"1.0","fps":24,"duration":2,"canvas":{"width":320,"height":180},"tracks":[
+		  {"id":"v1-main","type":"video","clips":[{"id":"c1","assetId":"1","type":"video","start":0,"end":2,"trimIn":0,"params":{"cutout":true,"cutoutColor":"00FF00"}}]}]}`
+		_, out := runCompileAndRender(t, raw, map[string]string{"1": green}, map[string]bool{"1": false}, opts("cutout.mp4"))
+		r, g, b := idx(frameRGBAt(t, ff, out, 1.0, 320, 180), 160, 90)
+		assert.Less(t, r, 40)
+		assert.Less(t, g, 40, "green screen on main track should be keyed out to black, got green=%d", g)
+		assert.Less(t, b, 40)
+	})
+
+	t.Run("zoom", func(t *testing.T) {
+		zoomRaw := `{"version":"1.0","fps":24,"duration":2,"canvas":{"width":320,"height":180},"tracks":[
+		  {"id":"v1-main","type":"video","clips":[{"id":"c1","assetId":"1","type":"video","start":0,"end":2,"trimIn":0,"params":{"animIn":"渐显放大"}}]}]}`
+		fadeRaw := strings.Replace(zoomRaw, "渐显放大", "淡入淡出", 1)
+		_, zoomOut := runCompileAndRender(t, zoomRaw, map[string]string{"1": red}, map[string]bool{"1": false}, opts("zoom.mp4"))
+		_, fadeOut := runCompileAndRender(t, fadeRaw, map[string]string{"1": red}, map[string]bool{"1": false}, opts("fade.mp4"))
+		zr, _, _ := idx(frameRGBAt(t, ff, zoomOut, 0.15, 320, 180), 5, 5)
+		fr, _, _ := idx(frameRGBAt(t, ff, fadeOut, 0.15, 320, 180), 5, 5)
+		assert.Less(t, zr, 30, "zoomed-in entrance shrinks the layer so the corner stays black")
+		assert.Greater(t, fr, 40, "plain fade keeps full-frame coverage so the corner is already red")
+	})
+
+	t.Run("effectTypeMono", func(t *testing.T) {
+		raw := `{"version":"1.0","fps":24,"duration":2,"canvas":{"width":320,"height":180},"tracks":[
+		  {"id":"v1-main","type":"video","clips":[{"id":"c1","assetId":"1","type":"video","start":0,"end":2,"trimIn":0,"effectType":"mono"}]}]}`
+		_, out := runCompileAndRender(t, raw, map[string]string{"1": red}, map[string]bool{"1": false}, opts("mono.mp4"))
+		r, g, b := idx(frameRGBAt(t, ff, out, 1.0, 320, 180), 160, 90)
+		assert.Less(t, absDiff(r, g), 25, "mono effect should desaturate red to gray (r=%d g=%d b=%d)", r, g, b)
+		assert.Less(t, absDiff(g, b), 25)
+	})
+}
+
+func absDiff(a, b int) int {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}

@@ -47,6 +47,19 @@ describe('dslAdapter', () => {
     expect(back.tracks[1].clips[0].text).toBe('你好');
   });
 
+  it('preserves clip effectType both ways (vivid / mono / vintage)', () => {
+    const front = backendToFront(backendDSL);
+    front.tracks[0].clips[0].effectType = 'vintage';
+    const back = frontToBackend(front) as typeof backendDSL;
+    expect(back.tracks[0].clips[0].effectType).toBe('vintage');
+    const round = backendToFront(back as Parameters<typeof backendToFront>[0]);
+    expect(round.tracks[0].clips[0].effectType).toBe('vintage');
+    // none 不落库，避免无意义字段
+    front.tracks[0].clips[0].effectType = 'none';
+    const backNone = frontToBackend(front) as typeof backendDSL;
+    expect(backNone.tracks[0].clips[0].effectType).toBeUndefined();
+  });
+
   it('maps clip speed both ways', () => {
     const front = backendToFront(backendDSL);
     expect(front.tracks[0].clips[1].speed).toBe(2);

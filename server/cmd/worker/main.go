@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 
+	"gorm.io/gorm"
+
 	"github.com/weaveclip/server/internal/ai"
 	"github.com/weaveclip/server/internal/config"
 	"github.com/weaveclip/server/internal/database"
@@ -12,6 +14,7 @@ import (
 	"github.com/weaveclip/server/internal/media"
 	"github.com/weaveclip/server/internal/queue"
 	"github.com/weaveclip/server/internal/repository"
+	"github.com/weaveclip/server/internal/service"
 	"github.com/weaveclip/server/internal/storage"
 	"github.com/weaveclip/server/internal/ws"
 )
@@ -67,6 +70,9 @@ func main() {
 
 	q := queue.NewWithAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 	visionClient := ai.AsVisionClient(llmClient)
+	// BYOK：分析任务按项目属主解析 Whisper 配置（配置存于共享数据库的 ai_settings）
+	projectRepo := repository.NewGormProjectRepo(db)
+	aiSettings := service.NewAISettingsService(func() *gorm.DB { return db })
 	jobs.Register(q, jobs.Deps{
 		Tasks:          repository.NewGormTaskResultRepo(db),
 		Assets:         repository.NewGormAssetRepo(db),
@@ -77,6 +83,13 @@ func main() {
 		Vision:         visionClient,
 		WhisperAPIKey:  cfg.AI.OpenAIKey,
 		WhisperBaseURL: cfg.AI.OpenAIBaseURL,
+		WhisperResolver: func(projectID uint) (string, string) {
+			p, err := projectRepo.Get(projectID)
+			if err != nil || p == nil {
+				return "", ""
+			}
+			return aiSettings.WhisperConfigFor(p.UserID)
+		},
 	})
 	// 渲染任务：进度经 Redis pub/sub 推给 server 的 WebSocket Hub
 	jobs.HandleRender(q, jobs.RenderDeps{

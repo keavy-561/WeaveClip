@@ -154,3 +154,46 @@ func TestOutlineEmptyScenesAndEnglishHeuristic(t *testing.T) {
 		t.Fatalf("expected English heuristic acts, got %+v", out)
 	}
 }
+
+func TestOutlineHandlerUsesPerUserBYOKLLM(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	// 服务端全局是 Mock（无全局 Key），但用户 7 配了 BYOK：大纲应走用户自己的模型
+	byok := &stubOutlineLLM{reply: "{\"title\":\"BYOK 大纲\",\"scenes\":[{\"title\":\"起\",\"summary\":\"s1\",\"visual\":\"v1\",\"durationSec\":10},{\"title\":\"承\",\"summary\":\"s2\",\"visual\":\"v2\",\"durationSec\":10},{\"title\":\"转\",\"summary\":\"s3\",\"visual\":\"v3\",\"durationSec\":10},{\"title\":\"合\",\"summary\":\"s4\",\"visual\":\"v4\",\"durationSec\":10}]}"}
+	h := NewAIHandler(ai.NewMockLLM())
+	h.SetLLMResolver(func(userID uint) ai.LLMClient {
+		if userID == 7 {
+			return byok
+		}
+		return nil
+	})
+	r := gin.New()
+	r.POST("/outline", func(c *gin.Context) {
+		uid, _ := strconv.Atoi(c.Query("u"))
+		c.Set("user_id", uint(uid))
+		c.Next()
+	}, h.Outline)
+
+	body := []byte(`{"prompt":"城市漫游","ratio":"16:9","durationSec":40}`)
+
+	// 用户 7：走 BYOK 模型
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/outline?u=7", bytes.NewReader(body)))
+	var out outlineResp
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Source != "llm" || out.Title != "BYOK 大纲" {
+		t.Fatalf("expected BYOK llm outline, got %+v", out)
+	}
+
+	// 用户 8：没有 BYOK，回退全局 Mock → 启发式
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, httptest.NewRequest(http.MethodPost, "/outline?u=8", bytes.NewReader(body)))
+	var hOut outlineResp
+	if err := json.Unmarshal(w2.Body.Bytes(), &hOut); err != nil {
+		t.Fatal(err)
+	}
+	if hOut.Source != "heuristic" || len(hOut.Scenes) != 4 {
+		t.Fatalf("expected heuristic fallback for user without BYOK, got %+v", hOut)
+	}
+}
