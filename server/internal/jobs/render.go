@@ -80,6 +80,26 @@ type repositoryRenderRepo interface {
 // HandleRender 注册渲染任务处理器。
 func HandleRender(q *queue.Queue, deps RenderDeps) {
 	q.Register(queue.TypeRender, deps.handleRender)
+	// 重试耗尽 / 不可重试失败 / panic：renders 行落 failed 终态并推送终态错误消息
+	q.SetFailureHook(queue.TypeRender, func(payload []byte, err error) {
+		var p renderPayload
+		if json.Unmarshal(payload, &p) != nil || p.RenderID == 0 {
+			return
+		}
+		row, getErr := deps.Renders.Get(p.RenderID)
+		if getErr != nil || row.Status == "completed" || row.Status == "failed" {
+			return
+		}
+		row.Status = "failed"
+		row.Error = fmt.Sprintf("render failed after retries: %v", err)
+		_ = deps.Renders.Update(row)
+		final := map[string]any{"type": "error", "renderId": p.RenderID, "error": row.Error}
+		if deps.NotifyFinal != nil {
+			deps.NotifyFinal(fmt.Sprintf("%d", p.RenderID), final)
+		} else if deps.Notify != nil {
+			deps.Notify(fmt.Sprintf("%d", p.RenderID), final)
+		}
+	})
 }
 
 func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
@@ -112,6 +132,11 @@ func (d RenderDeps) handleRender(ctx context.Context, payload []byte) error {
 	if err != nil {
 		slog.Error("load render row failed", "renderId", p.RenderID, "error", err)
 		return fmt.Errorf("load render %d: %w", p.RenderID, err)
+	}
+	// 幂等守卫：重复投递 / 重试到达时已完成的渲染直接跳过，不重复出片
+	if renderRow.Status == "completed" {
+		slog.Info("render already completed, skip", "renderId", p.RenderID)
+		return nil
 	}
 
 	// notifyFinal 终态消息（completed/error）阻塞投递不丢弃；未配置时回退进度通知（工单 WO8-15）

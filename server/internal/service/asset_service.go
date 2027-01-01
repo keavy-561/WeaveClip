@@ -67,7 +67,10 @@ func (s *AssetService) GetAsset(assetID, userID uint) (*model.Asset, error) {
 		return nil, err
 	}
 	if _, err := s.proj.GetProject(asset.ProjectID, userID); err != nil {
-		return nil, ErrAssetNotFound
+		if errors.Is(err, ErrProjectNotFound) {
+			return nil, ErrAssetNotFound
+		}
+		return nil, err // 数据库故障不伪装成 404
 	}
 	return asset, nil
 }
@@ -82,7 +85,10 @@ func (s *AssetService) DeleteAsset(assetID, userID uint) error {
 		return err
 	}
 	if _, err := s.proj.GetProject(asset.ProjectID, userID); err != nil {
-		return ErrAssetNotFound
+		if errors.Is(err, ErrProjectNotFound) {
+			return ErrAssetNotFound
+		}
+		return err // 数据库故障不伪装成 404
 	}
 	if err := s.assets.Delete(assetID); err != nil {
 		return err

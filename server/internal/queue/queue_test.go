@@ -2,9 +2,12 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/hibiken/asynq"
 )
 
 func TestInlineQueue_ConcurrentEnqueueAssignsUniqueIDs(t *testing.T) {
@@ -94,5 +97,82 @@ func TestQueue_MockStatsReportsInlineActiveAndTypes(t *testing.T) {
 			t.Fatal("active count did not drop after task finished")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// 内联失败（无重试机会）必须触发终态失败钩子，且只触发一次。
+func TestQueue_InlineFailureTriggersFailureHookOnce(t *testing.T) {
+	q := New("")
+	var calls int
+	var gotErr error
+	var mu sync.Mutex
+	done := make(chan struct{}, 1)
+	q.Register(TypeRender, func(ctx context.Context, payload []byte) error {
+		return context.DeadlineExceeded
+	})
+	q.SetFailureHook(TypeRender, func(payload []byte, err error) {
+		mu.Lock()
+		calls++
+		gotErr = err
+		mu.Unlock()
+		done <- struct{}{}
+	})
+	if _, err := q.Enqueue(context.Background(), TypeRender, map[string]int{"renderId": 7}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("failure hook not invoked")
+	}
+	time.Sleep(20 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("failure hook called %d times, want 1", calls)
+	}
+	if gotErr == nil {
+		t.Fatal("failure hook should receive the handler error")
+	}
+}
+
+// handler panic：统一包装兜底为 SkipRetry 错误并触发终态钩子，进程不崩。
+func TestQueue_PanicRecoveredAndHookFired(t *testing.T) {
+	q := New("")
+	done := make(chan error, 1)
+	q.Register(TypeAnalyze, func(ctx context.Context, payload []byte) error {
+		panic("boom")
+	})
+	q.SetFailureHook(TypeAnalyze, func(payload []byte, err error) { done <- err })
+	if _, err := q.Enqueue(context.Background(), TypeAnalyze, map[string]int{"taskResultId": 3}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err == nil || !errors.Is(err, asynq.SkipRetry) {
+			t.Fatalf("panic should map to SkipRetry error, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("panic failure hook not invoked")
+	}
+}
+
+// 成功任务不触发失败钩子；未注册钩子的类型失败也不 panic。
+func TestQueue_SuccessDoesNotFireHookAndMissingHookIsSafe(t *testing.T) {
+	q := New("")
+	fired := make(chan struct{}, 1)
+	q.Register(TypeAnalyze, func(ctx context.Context, payload []byte) error { return nil })
+	q.SetFailureHook(TypeAnalyze, func(payload []byte, err error) { fired <- struct{}{} })
+	q.Register(TypeRender, func(ctx context.Context, payload []byte) error { return context.Canceled })
+	if _, err := q.Enqueue(context.Background(), TypeAnalyze, nil); err != nil {
+		t.Fatalf("enqueue analyze: %v", err)
+	}
+	if _, err := q.Enqueue(context.Background(), TypeRender, nil); err != nil {
+		t.Fatalf("enqueue render: %v", err)
+	}
+	select {
+	case <-fired:
+		t.Fatal("success must not fire failure hook")
+	case <-time.After(100 * time.Millisecond):
 	}
 }

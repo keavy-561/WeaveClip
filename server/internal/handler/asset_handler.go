@@ -101,7 +101,7 @@ func (h *AssetHandler) Create(c *gin.Context) {
 			BadRequest(c, "storage path does not belong to this project")
 			return
 		}
-		if errors.Is(err, service.ErrProjectNotFound) || err.Error() == "project not found" {
+		if errors.Is(err, service.ErrProjectNotFound) {
 			NotFound(c, "project not found")
 			return
 		}

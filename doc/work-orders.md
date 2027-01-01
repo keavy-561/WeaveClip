@@ -678,6 +678,21 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 
 **仍依赖外部凭据/人工操作的事项**：配置 `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` 后支付才可下单（否则 503）；配置 `APPLE_CLIENT_ID`、`WECHAT_APP_ID` + `WECHAT_APP_SECRET` 后 Apple / 微信登录开放（默认未配置保持禁用，符合「仅开放 Google、其他按钮保留不开放」的产品约束）；桌面签名需提供 Apple / Windows 证书 Secrets 并在真实 runner 验证；Stripe、Apple、微信开放平台的账号级端到端联调需人工执行；本机未跑完整前端 vitest（环境慢），由 CI 裁决。
 
+## 19. 第十三轮（WO14，2027-01-01）：后端专项审查收口
+
+对 server 全量审查后，把 WO12 申报的遗留项与审查新发现全部修复：
+
+| 编号 | 问题 | 修复 |
+|---|---|---|
+| WO14-01 | Asynq 瞬态错误重试耗尽后无统一终态钩子：task_results / renders 行可能永久卡 running/rendering（WO12 申报遗留） | `Queue` 新增 `SetFailureHook`；`Register` 统一包装内检测 `asynq.GetRetryCount >= GetMaxRetry`（mock 内联单次执行失败即终态），耗尽时调用钩子；jobs 层为 analyze/render 注册钩子把业务行落 failed 并推送终态错误消息（幂等：completed/failed 行不覆盖） |
+| WO14-02 | handler panic 路径不统一：render 的 panic defer 落终态后 panic 继续上抛，Asynq 会重试同一个确定性 panic | panic 恢复统一收进 `Register` 包装：记 failed 计数、触发终态钩子、返回包装 `asynq.SkipRetry` 的错误停止无意义重试；mock 内联 goroutine 的重复 recover 移除 |
+| WO14-03 | 渲染任务无幂等守卫：重复投递/重试到达时已 completed 的渲染会重新出片 | `handleRender` 加载行后 `status=completed` 直接跳过 |
+| WO14-04 | `ProjectService.GetProject` 把任意仓库错误（含 DB 故障）映射成 `ErrProjectNotFound`，404 掩盖 500 | `errors.Is(gorm.ErrRecordNotFound)` 才返回哨兵 404，其余原样上抛；`AssetService.GetAsset/DeleteAsset` 的项目校验同样区分 `ErrProjectNotFound` 与内部错误 |
+| WO14-05 | 残留字符串式错误判断：asset_handler `err.Error() == "project not found"`；gorm_user_repo `err == gorm.ErrRecordNotFound`（×3） | 全部改为 `errors.Is`；删除字符串比较兜底 |
+| WO14-06 | 注册唯一约束冲突靠文案匹配（`duplicate key`/`unique constraint`），文案相近的其他 pg 错误可能误判 | `isDuplicateKeyError` 优先 `errors.As(*pgconn.PgError)` 按错误码 `23505` 精确判定，字符串匹配仅作驱动无关兜底 |
+
+新增测试：队列终态钩子（内联失败单次触发 / panic→SkipRetry+钩子 / 成功不触发 / 未注册钩子安全）、`GetProject` 错误映射（DB 故障上抛 / 缺失与他人项目 404）、pg 错误码优先级判定。
+
 ---
 
 ## 变更记录
@@ -705,3 +720,4 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | 2026-09-19 | v1.4 | 第二轮实施完成 10/12：前端五件套+转录/版本历史 UI+GORM 集成测试+Vision+安全 job+关键测试推送，CI 全绿；遗留 WO2-10 部分（ExportDialog/Generate 测试）与 WO2-11（性能/响应式）。 |
 | 2027-01-01 | v2.7 | 第十一轮（WO12，§17）：后端核查 4 个实质缺口全部修复——BYOK 扩展到 `/generate`、`/ai/outline`、Whisper（生成 + `/analyze`）；主轨不透明度/抠像进入 FFmpeg 成片；上浮/渐显放大动画与字幕 fadeIn/pop/typewriter 真实渲染；`effectType` 特效（vivid/mono/vintage）前后端打通并接 UI 与预览；品牌色持久化；README/api.md 同步。 |
 | 2027-01-01 | v2.8 | 第十二轮（WO13，§18）：剩余能力全量补齐——云端模板 API（templates 表/迁移 005 + GORM/Mock 仓库 + 服务 + 3 端点 + 前端首页接入）；支付后端（orders 表/users.plan/迁移 006 + Stripe Checkout 下单 + Webhook 验签幂等履约 + 套餐/订阅/订单查询）；Apple/微信登录（auth-worker apple.ts/wechat.ts + D1 迁移 0002 + providers 开关下发 + 前端登录页启用/回调）；可观测性（/api/metrics Prometheus 文本、队列 Stats、asynqmon 监控 UI、120 片段编译基准与 100 图片段 e2e）；桌面 CI（desktop.yml 三平台构建/可选签名/Release 附件 + desktop/package.json + frontendDist 修正 + ci auth-worker job）。外部凭据与账号级联调仍待人工。 |
+| 2027-01-01 | v2.9 | 第十三轮（WO14，§19）：后端专项审查收口——Asynq 重试耗尽统一终态钩子（Queue.SetFailureHook + analyze/render 落 failed + 终态通知，mock 内联同路径）；panic 统一恢复并 SkipRetry；渲染 completed 幂等守卫；GetProject/AssetService 不再把 DB 故障伪装 404；asset_handler/gorm_user_repo 错误判断 errors.Is 化；唯一约束冲突按 pg 错误码 23505 精确判定。WO12 申报的后端遗留项全部关闭。 |
