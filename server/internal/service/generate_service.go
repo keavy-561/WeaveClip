@@ -260,6 +260,11 @@ func (s *GenerateService) postProcessDSL(raw []byte, usableAssets, allAssets []m
 			}
 		}
 	}
+	if beats := ai.TimelineBeatsFromSoundtrack(&doc, assetBeatMap(allAssets)); len(beats) > 0 {
+		if ai.SnapMainTrackToBeats(&doc, beats, 0.12) {
+			changed = true
+		}
+	}
 	if !changed {
 		return raw
 	}
@@ -276,6 +281,38 @@ func (s *GenerateService) postProcessDSL(raw []byte, usableAssets, allAssets []m
 
 func round3Float(v float64) float64 {
 	return float64(int(v*1000+0.5)) / 1000
+}
+
+func assetBeatMap(assets []model.Asset) map[string][]float64 {
+	out := make(map[string][]float64, len(assets))
+	for _, a := range assets {
+		if times := extractBeatTimes(a.Analysis); len(times) > 0 {
+			out[strconv.Itoa(int(a.ID))] = times
+		}
+	}
+	return out
+}
+
+func extractBeatTimes(raw []byte) []float64 {
+	if len(raw) == 0 {
+		return nil
+	}
+	var analysis map[string]any
+	if err := json.Unmarshal(raw, &analysis); err != nil {
+		return nil
+	}
+	beats, _ := analysis["beats"].(map[string]any)
+	if beats == nil {
+		return nil
+	}
+	rawTimes, _ := beats["times"].([]any)
+	out := make([]float64, 0, len(rawTimes))
+	for _, v := range rawTimes {
+		if f, ok := v.(float64); ok {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func (s *GenerateService) run(gen model.Generation, _ []model.Asset, opt GenerateOptions) {

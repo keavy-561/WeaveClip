@@ -47,6 +47,9 @@ func main() {
 		slog.Error("storage init failed", "error", err)
 		os.Exit(1)
 	}
+	if ls, ok := store.(*storage.LocalDiskStorage); ok {
+		ls.SetSignKey(cfg.JWT.Secret)
+	}
 	tools, toolsOK := media.LookupTools(cfg.FFmpeg.FFprobePath, cfg.FFmpeg.BinaryPath)
 	if !toolsOK {
 		slog.Warn("ffmpeg/ffprobe not available, analysis will degrade to skipped")
@@ -62,7 +65,7 @@ func main() {
 		AnthropicModel:   cfg.AI.AnthropicModel,
 	})
 
-	q := queue.New(cfg.Redis.Addr)
+	q := queue.NewWithAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 	visionClient := ai.AsVisionClient(llmClient)
 	jobs.Register(q, jobs.Deps{
 		Tasks:          repository.NewGormTaskResultRepo(db),
@@ -77,11 +80,12 @@ func main() {
 	})
 	// 渲染任务：进度经 Redis pub/sub 推给 server 的 WebSocket Hub
 	jobs.HandleRender(q, jobs.RenderDeps{
-		Renders: repository.NewGormRenderRepo(db),
-		Store:   store,
-		Tools:   tools,
-		ToolsOK: toolsOK,
-		Notify:  ws.RedisNotifier(cfg.Redis.Addr),
+		Renders:     repository.NewGormRenderRepo(db),
+		Store:       store,
+		Tools:       tools,
+		ToolsOK:     toolsOK,
+		Notify:      ws.RedisNotifierAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB),
+		NotifyFinal: ws.RedisNotifierAuth(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB),
 		LoadTimeline: func(projectID uint, version int) ([]byte, error) {
 			t, err := repository.NewGormTimelineRepo(db).GetVersion(projectID, version)
 			if err != nil {

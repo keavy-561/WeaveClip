@@ -25,7 +25,13 @@ const harnessChatSystem = `你是视频时间线对话编辑器。你可以调�
 {"type":"trim","clipId":"c1","trimIn":1,"trimOut":4} 修剪源素材区间（秒）；
 {"type":"delete","clipId":"c1"} 删除片段；
 {"type":"reorder","clipId":"c1","newIndex":0} 在轨道内移动到指定下标；
-{"type":"add_caption","caption":"文本","start":0,"end":3} 添加字幕（也可带 clipId 对齐片段）。
+{"type":"add_caption","caption":"文本","start":0,"end":3} 添加字幕（也可带 clipId 对齐片段）；
+{"type":"change_music","assetId":"5"} 更换背景音乐；
+{"type":"change_speed","clipId":"c1","speed":1.5} 设置倍速；
+{"type":"change_volume","clipId":"c1","volume":0.6} 设置音量；
+{"type":"adjust_color","clipId":"c1","brightness":10,"contrast":-5} 调色；
+{"type":"set_transition","clipId":"c1","transition":"fade"} 设置转场；
+{"type":"add_clip","assetId":"2","duration":5} 追加素材片段。
 规则：
 1. 不确定时间线现状时先调用 timeline_get，不要凭空猜测 clipId。
 2. 用户只想闲聊或询问时直接用文字回答，不要调用工具。
@@ -74,15 +80,22 @@ func NewHarnessAgent(cfg HarnessAgentConfig, working *ai.DSLTimeline, assets []m
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"type":     map[string]any{"type": "string", "enum": []string{"replace", "trim", "delete", "reorder", "add_caption"}},
-							"clipId":   map[string]any{"type": "string"},
-							"assetId":  map[string]any{"type": "string"},
-							"trimIn":   map[string]any{"type": "number"},
-							"trimOut":  map[string]any{"type": "number"},
-							"newIndex": map[string]any{"type": "integer"},
-							"caption":  map[string]any{"type": "string"},
-							"start":    map[string]any{"type": "number"},
-							"end":      map[string]any{"type": "number"},
+							"type":       map[string]any{"type": "string", "enum": []string{"replace", "trim", "delete", "reorder", "add_caption", "change_music", "change_speed", "change_volume", "adjust_color", "set_transition", "add_clip"}},
+							"clipId":     map[string]any{"type": "string"},
+							"assetId":    map[string]any{"type": "string"},
+							"trimIn":     map[string]any{"type": "number"},
+							"trimOut":    map[string]any{"type": "number"},
+							"newIndex":   map[string]any{"type": "integer"},
+							"caption":    map[string]any{"type": "string"},
+							"start":      map[string]any{"type": "number"},
+							"end":        map[string]any{"type": "number"},
+							"speed":      map[string]any{"type": "number"},
+							"volume":     map[string]any{"type": "number"},
+							"brightness": map[string]any{"type": "number"},
+							"contrast":   map[string]any{"type": "number"},
+							"transition": map[string]any{"type": "string"},
+							"duration":   map[string]any{"type": "number"},
+							"trackId":    map[string]any{"type": "string"},
 						},
 						"required": []string{"type"},
 					},

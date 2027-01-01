@@ -97,6 +97,8 @@ func (d Deps) handleAnalyze(ctx context.Context, payload []byte) (err error) {
 		_ = d.Tasks.Update(task)
 	}
 
+	d.alignMulticam(ctx, p.ProjectID, results)
+
 	task.Status = "completed"
 	if failed == total && total > 0 {
 		task.Status = "failed"
@@ -145,7 +147,7 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 		d.saveAnalysis(asset, analysis)
 		return out
 	}
-	if asset.Type == "audio" && !media.WhisperAvailable(d.WhisperAPIKey) {
+	if asset.Type == "audio" && !media.WhisperAvailable(d.WhisperAPIKey) && !d.ToolsOK {
 		analysis["status"] = "skipped"
 		analysis["transcriptStatus"] = "whisper not available"
 		analysis["reason"] = "whisper not available"
@@ -172,6 +174,15 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 		} else {
 			analysis["scenes"] = scenes
 			analysis["clipsAnalyzed"] = len(scenes)
+		}
+	}
+
+	// 1b) 节奏点检测：智能踩点混剪与后续对齐使用，不依赖 Whisper / LLM。
+	if d.ToolsOK {
+		if grid, beatErr := media.DetectBeats(ctx, d.Tools, local); beatErr != nil {
+			analysis["beatsError"] = beatErr.Error()
+		} else if grid != nil {
+			analysis["beats"] = grid
 		}
 	}
 
@@ -244,6 +255,87 @@ time 以素材时长 %.1f 秒为基准估算。只输出 JSON。`
 	}
 	analysis["vision"] = vision
 	return nil
+}
+
+// alignMulticam 对项目内多路视频做音频互相关，写入 multicam.offsetSec（相对第一路视频）。
+func (d Deps) alignMulticam(ctx context.Context, projectID uint, results []map[string]any) {
+	if !d.ToolsOK || d.Assets == nil || d.Store == nil {
+		return
+	}
+	assets, err := d.Assets.ListByProject(projectID)
+	if err != nil {
+		return
+	}
+	videos := make([]model.Asset, 0, len(assets))
+	for _, a := range assets {
+		if a.Type == "video" && a.StoragePath != "" {
+			videos = append(videos, a)
+		}
+	}
+	if len(videos) < 2 {
+		return
+	}
+	if len(videos) > 4 {
+		videos = videos[:4]
+	}
+	locals := make([]string, len(videos))
+	cleanups := make([]func(), len(videos))
+	defer func() {
+		for _, c := range cleanups {
+			if c != nil {
+				c()
+			}
+		}
+	}()
+	for i, a := range videos {
+		local, cleanup, fetchErr := media.FetchObject(ctx, d.Store, a.StoragePath, d.fetchMax())
+		if fetchErr != nil {
+			slog.Warn("multicam fetch failed", "assetId", a.ID, "error", fetchErr)
+			continue
+		}
+		locals[i] = local
+		cleanups[i] = cleanup
+	}
+	if locals[0] == "" {
+		return
+	}
+	refID := videos[0].ID
+	for i := range videos {
+		if locals[i] == "" {
+			continue
+		}
+		patch := map[string]any{
+			"multicam": map[string]any{
+				"referenceAssetId": refID,
+				"offsetSec":        0.0,
+				"score":            1.0,
+			},
+		}
+		if i > 0 {
+			aligned, alignErr := media.AlignAudio(ctx, d.Tools, locals[0], locals[i])
+			if alignErr != nil {
+				slog.Warn("multicam align failed", "assetId", videos[i].ID, "error", alignErr)
+				continue
+			}
+			if aligned == nil || aligned.Score <= 0 {
+				slog.Warn("multicam align rejected: insufficient overlap or score", "assetId", videos[i].ID)
+				continue
+			}
+			patch["multicam"] = map[string]any{
+				"referenceAssetId": refID,
+				"offsetSec":        aligned.OffsetSec,
+				"score":            aligned.Score,
+			}
+		}
+		if err := d.Assets.MergeAnalysis(videos[i].ID, patch); err != nil {
+			slog.Warn("multicam save failed", "assetId", videos[i].ID, "error", err)
+		}
+		for _, r := range results {
+			if id, ok := r["assetId"].(uint); ok && id == videos[i].ID {
+				r["multicam"] = patch["multicam"]
+			}
+		}
+	}
 }
 
 func (d Deps) saveAnalysis(asset *model.Asset, analysis map[string]any) {

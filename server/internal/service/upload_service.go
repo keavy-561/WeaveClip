@@ -120,9 +120,12 @@ func (s *UploadService) Presign(projectID, userID uint, fileName string, fileSiz
 }
 
 // Confirm 校验对象已上传、落库为 ready，并异步触发元数据/缩略图处理。
-func (s *UploadService) Confirm(assetID, userID uint) (*model.Asset, error) {
+func (s *UploadService) Confirm(projectID, assetID, userID uint) (*model.Asset, error) {
 	asset, err := s.assets.Get(assetID)
 	if err != nil {
+		return nil, ErrAssetNotFound
+	}
+	if projectID != 0 && asset.ProjectID != projectID {
 		return nil, ErrAssetNotFound
 	}
 	if _, err := s.proj.GetProject(asset.ProjectID, userID); err != nil {

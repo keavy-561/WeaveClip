@@ -49,6 +49,25 @@ func TestSQLite_DesktopModeRoundTrip(t *testing.T) {
 	if !strings.Contains(string(got.Analysis), "duration") || !strings.Contains(string(got.Analysis), "width") {
 		t.Fatalf("analysis not merged: %s", got.Analysis)
 	}
+	renderRepo := repository.NewGormRenderRepo(db)
+	row := &model.Render{ProjectID: 1, Status: "rendering", Progress: 10}
+	if err := renderRepo.Create(row); err != nil {
+		t.Fatalf("create render: %v", err)
+	}
+	if err := renderRepo.UpdateProgress(row.ID, 40); err != nil {
+		t.Fatalf("sqlite UpdateProgress: %v", err)
+	}
+	if err := renderRepo.UpdateProgress(row.ID, 25); err != nil {
+		t.Fatalf("sqlite UpdateProgress monotonic: %v", err)
+	}
+	gotRender, err := renderRepo.Get(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRender.Progress != 40 {
+		t.Fatalf("progress should stay monotonic at 40, got %d", gotRender.Progress)
+	}
+
 	// 重复连接（AutoMigrate 幂等）
 	if _, err := database.Connect(cfg); err != nil {
 		t.Fatalf("second connect: %v", err)

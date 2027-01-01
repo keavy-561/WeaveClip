@@ -42,10 +42,11 @@ func (r *gormRenderRepo) Update(render *model.Render) error {
 	return r.db.Save(render).Error
 }
 
-// UpdateProgress 单列更新 + GREATEST 保证进度单调（工单 WO8-10）。
+// UpdateProgress 单列更新并保证进度单调（工单 WO8-10）。
+// CASE 同时兼容 PostgreSQL 与 SQLite；GREATEST 在 SQLite 上不存在。
 func (r *gormRenderRepo) UpdateProgress(id uint, progress int) error {
 	return r.db.Model(&model.Render{}).Where("id = ?", id).
-		Update("progress", gorm.Expr("GREATEST(progress, ?)", progress)).Error
+		Update("progress", gorm.Expr("CASE WHEN progress < ? THEN ? ELSE progress END", progress, progress)).Error
 }
 
 // ---- Mock 实现 ----

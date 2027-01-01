@@ -19,25 +19,56 @@ func NewAISettingsHandler(svc *service.AISettingsService) *AISettingsHandler {
 	return &AISettingsHandler{svc: svc}
 }
 
+// saveAISettingsReq 保存请求。APIKey 必须单独声明：model.AISetting.APIKey 带 json:"-"，
+// 直接 ShouldBindJSON 到模型会永远读不到密钥。
+type saveAISettingsReq struct {
+	Kind    string `json:"kind"`
+	BaseURL string `json:"baseUrl"`
+	APIKey  string `json:"apiKey"`
+	Model   string `json:"model"`
+}
+
+func aiSettingsPayload(configured bool, row *model.AISetting) gin.H {
+	out := gin.H{
+		"configured": configured,
+		"setting":    nil,
+		"kind":       "",
+		"baseUrl":    "",
+		"apiKey":     "",
+		"model":      "",
+	}
+	if !configured || row == nil {
+		return out
+	}
+	out["setting"] = row
+	out["kind"] = row.Kind
+	out["baseUrl"] = row.BaseURL
+	out["apiKey"] = row.APIKey
+	out["model"] = row.Model
+	return out
+}
+
 // Get GET /api/settings/ai —— 返回脱敏配置；未配置时 configured=false。
+// 同时给出扁平字段，兼容 web/src/services/aiSettingsService.ts 的契约。
 func (h *AISettingsHandler) Get(c *gin.Context) {
 	row, ok := h.svc.Get(currentUserID(c))
 	if !ok {
-		c.JSON(http.StatusOK, gin.H{"configured": false, "setting": nil})
+		c.JSON(http.StatusOK, aiSettingsPayload(false, nil))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"configured": true, "setting": row})
+	c.JSON(http.StatusOK, aiSettingsPayload(true, row))
 }
 
 // Save PUT /api/settings/ai —— body: {kind, baseUrl, apiKey?, model}；apiKey 留空表示沿用已保存密钥。
 func (h *AISettingsHandler) Save(c *gin.Context) {
-	var in model.AISetting
+	var in saveAISettingsReq
 	if err := c.ShouldBindJSON(&in); err != nil {
 		BadRequest(c, "invalid request body")
 		return
 	}
-	in.UserID = 0
-	if err := h.svc.Save(currentUserID(c), in); err != nil {
+	if err := h.svc.Save(currentUserID(c), model.AISetting{
+		Kind: in.Kind, BaseURL: in.BaseURL, APIKey: in.APIKey, Model: in.Model,
+	}); err != nil {
 		if errors.Is(err, service.ErrAISettingInvalid) {
 			BadRequest(c, "kind must be openai|anthropic, model and apiKey are required")
 			return

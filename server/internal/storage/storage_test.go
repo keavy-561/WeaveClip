@@ -63,3 +63,14 @@ func TestLocalDiskStorage_Ping(t *testing.T) {
 	require.NoError(t, err)
 	assert.NoError(t, s.Ping(context.Background()))
 }
+
+func TestLocalDiskStorage_SignedPresignURL(t *testing.T) {
+	s, err := NewLocalDiskStorage(t.TempDir(), "http://localhost:9999")
+	require.NoError(t, err)
+	s.SetSignKey("unit-test-sign-key")
+	putURL, err := s.PresignPut(context.Background(), "projects/1/a.txt", 0)
+	require.NoError(t, err)
+	assert.Contains(t, putURL, "/api/mock-storage/projects/1/a.txt?")
+	assert.Contains(t, putURL, "sig=")
+	assert.Contains(t, putURL, "exp=")
+}

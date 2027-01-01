@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/hibiken/asynq"
@@ -32,13 +33,18 @@ type Queue struct {
 
 // New 创建队列：redisAddr 为空时进入 mock 模式（内联执行，无需 Redis）。
 func New(redisAddr string) *Queue {
+	return NewWithAuth(redisAddr, "", 0)
+}
+
+// NewWithAuth 创建带 Redis 密码与 DB 编号的队列（生产 Redis 常启用 AUTH）。
+func NewWithAuth(redisAddr, password string, db int) *Queue {
 	q := &Queue{handlers: map[string]Handler{}}
 	if redisAddr == "" {
 		q.mock = true
 		q.mux = asynq.NewServeMux()
 		return q
 	}
-	q.redisOpt = asynq.RedisClientOpt{Addr: redisAddr}
+	q.redisOpt = asynq.RedisClientOpt{Addr: redisAddr, Password: password, DB: db}
 	q.client = asynq.NewClient(q.redisOpt)
 	q.mux = asynq.NewServeMux()
 	return q
@@ -62,8 +68,7 @@ func (q *Queue) Enqueue(ctx context.Context, typeName string, payload any) (stri
 		return "", fmt.Errorf("marshal task payload: %w", err)
 	}
 	if q.mock {
-		q.nextID++
-		taskID := fmt.Sprintf("inline-%s-%d", typeName, q.nextID)
+		taskID := fmt.Sprintf("inline-%s-%d", typeName, atomic.AddInt64(&q.nextID, 1))
 		if h, ok := q.handlers[typeName]; ok {
 			go func() {
 				defer func() {

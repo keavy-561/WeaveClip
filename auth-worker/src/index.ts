@@ -43,7 +43,7 @@ export function buildConfig(env: Env): AuthConfig {
     resendFrom: (env.RESEND_FROM || '').trim(),
     emailOtpEnabled: (env.ENABLE_EMAIL_OTP || '').trim() === 'true',
     appUrl: (env.APP_URL || 'https://weaveclip.pages.dev').trim(),
-    otpPepper: (env.OTP_PEPPER || env.JWT_SECRET || '').trim(),
+    otpPepper: (env.OTP_PEPPER || env.JWT_SECRET || env.JWT_PRIVATE_KEY || '').trim(),
   };
 }
 

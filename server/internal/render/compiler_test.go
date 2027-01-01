@@ -53,6 +53,7 @@ func TestCompile_Concat(t *testing.T) {
 	assert.Contains(t, joined, "concat=n=2:v=1:a=0")
 	assert.Contains(t, joined, "eq=brightness") // c1 带 brightness 参数
 	assert.Contains(t, joined, "subtitles=")
+	assert.Contains(t, joined, "loudnorm=I=-14")
 	assert.Contains(t, joined, "-c:v")
 	assert.Contains(t, joined, "libx264")
 	assert.Equal(t, "out.mp4", plan.Output)

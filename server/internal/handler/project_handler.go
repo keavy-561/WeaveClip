@@ -141,5 +141,6 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 		respondProjectError(c, err, "failed to delete project")
 		return
 	}
-	c.JSON(http.StatusNoContent, gin.H{})
+	c.Status(http.StatusNoContent)
+	c.Writer.WriteHeaderNow()
 }
