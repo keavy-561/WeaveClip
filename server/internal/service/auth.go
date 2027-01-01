@@ -1,10 +1,12 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/weaveclip/server/internal/model"
@@ -81,10 +83,15 @@ func (s *AuthService) Register(email, password, name string) (*model.User, error
 	return user, nil
 }
 
-// isDuplicateKeyError 判定唯一约束冲突（Postgres duplicate key / unique constraint，工单 WO8-19）。
+// isDuplicateKeyError 判定唯一约束冲突（工单 WO8-19）：
+// 优先按 Postgres 错误码 23505（pgconn.PgError）精确判定，字符串匹配仅作驱动无关兜底。
 func isDuplicateKeyError(err error) bool {
 	if err == nil {
 		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "duplicate key") ||

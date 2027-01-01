@@ -40,6 +40,14 @@ type Deps struct {
 // Register 把所有任务处理器注册到队列。
 func Register(q *queue.Queue, deps Deps) {
 	q.Register(queue.TypeAnalyze, deps.handleAnalyze)
+	// 重试耗尽 / 不可重试失败 / panic：统一把 task_results 落为 failed 终态（WO12 申报收口）
+	q.SetFailureHook(queue.TypeAnalyze, func(payload []byte, err error) {
+		var p analyzePayload
+		if json.Unmarshal(payload, &p) != nil {
+			return
+		}
+		deps.markAnalyzeFailed(p.TaskResultID, fmt.Sprintf("analyze failed after retries: %v", err))
+	})
 }
 
 // analyzePayload analyze 任务参数。

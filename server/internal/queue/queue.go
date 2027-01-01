@@ -4,6 +4,7 @@ package queue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -24,12 +25,17 @@ const (
 // Handler 任务处理器：payload 为 JSON 编码的任务参数。
 type Handler func(ctx context.Context, payload []byte) error
 
+// FailureHook 任务终态失败钩子：重试耗尽 / 不可重试错误 / panic 时调用一次，
+// 由 jobs 层把业务行（task_results / renders）落为可见失败终态，避免永久卡 running/rendering。
+type FailureHook func(payload []byte, err error)
+
 // Queue 任务队列门面。
 type Queue struct {
 	mock     bool
 	client   *asynq.Client
 	mux      *asynq.ServeMux
 	handlers map[string]Handler
+	hooks    map[string]FailureHook
 	redisOpt asynq.RedisClientOpt
 	nextID   int64
 
@@ -54,7 +60,7 @@ func New(redisAddr string) *Queue {
 
 // NewWithAuth 创建带 Redis 密码与 DB 编号的队列（生产 Redis 常启用 AUTH）。
 func NewWithAuth(redisAddr, password string, db int) *Queue {
-	q := &Queue{handlers: map[string]Handler{}, inlineActive: map[string]*atomic.Int64{}}
+	q := &Queue{handlers: map[string]Handler{}, hooks: map[string]FailureHook{}, inlineActive: map[string]*atomic.Int64{}}
 	if redisAddr == "" {
 		q.mock = true
 		q.mux = asynq.NewServeMux()
@@ -69,12 +75,56 @@ func NewWithAuth(redisAddr, password string, db int) *Queue {
 // Mock reports whether the queue runs in inline mock mode.
 func (q *Queue) Mock() bool { return q.mock }
 
+// SetFailureHook 注册任务终态失败钩子（须在 Register 前后均可，消费前生效）。
+func (q *Queue) SetFailureHook(typeName string, hook FailureHook) {
+	q.hooks[typeName] = hook
+}
+
+// retriesExhausted 判断本次失败后是否还有重试机会：
+// 真实模式读 asynq 上下文的重试计数；mock 内联单次执行，失败即终态。
+func retriesExhausted(ctx context.Context, err error) bool {
+	if errors.Is(err, asynq.SkipRetry) {
+		return true
+	}
+	retried, okR := asynq.GetRetryCount(ctx)
+	maxRetry, okM := asynq.GetMaxRetry(ctx)
+	if !okR || !okM {
+		return true // 非 asynq 上下文（mock 内联）：无重试
+	}
+	return retried >= maxRetry
+}
+
+func (q *Queue) runFailureHook(typeName string, payload []byte, err error) {
+	hook, ok := q.hooks[typeName]
+	if !ok {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("failure hook panic", "type", typeName, "panic", r)
+		}
+	}()
+	hook(payload, err)
+}
+
 // Register 注册任务处理器（两种模式共用同一份注册逻辑）。
 func (q *Queue) Register(typeName string, h Handler) {
-	// 统一包装：记录处理结果计数（真实与 mock 两种执行路径共用）
-	wrapped := func(ctx context.Context, payload []byte) error {
-		err := h(ctx, payload)
+	// 统一包装：处理结果计数 + panic 兜底 + 重试耗尽终态钩子（真实与 mock 共用）
+	wrapped := func(ctx context.Context, payload []byte) (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("task panic", "type", typeName, "panic", r)
+				metrics.Default().RecordProcessed(typeName, false)
+				// panic 视为确定性失败：落终态并跳过重试（重试同一个 panic 没有意义）
+				err = fmt.Errorf("task %s panic: %v: %w", typeName, r, asynq.SkipRetry)
+				q.runFailureHook(typeName, payload, err)
+			}
+		}()
+		err = h(ctx, payload)
 		metrics.Default().RecordProcessed(typeName, err == nil)
+		if err != nil && retriesExhausted(ctx, err) {
+			q.runFailureHook(typeName, payload, err)
+		}
 		return err
 	}
 	q.handlers[typeName] = wrapped
@@ -130,12 +180,7 @@ func (q *Queue) Enqueue(ctx context.Context, typeName string, payload any) (stri
 			active.Add(1)
 			go func() {
 				defer active.Add(-1)
-				defer func() {
-					if r := recover(); r != nil {
-						metrics.Default().RecordProcessed(typeName, false)
-						slog.Error("inline task panic", "type", typeName, "panic", r)
-					}
-				}()
+				// panic 兜底与终态钩子在 Register 的 wrapped 中统一处理
 				if err := h(context.Background(), data); err != nil {
 					slog.Error("inline task failed", "type", typeName, "error", err)
 				}

@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 
+	"gorm.io/gorm"
+
 	"github.com/weaveclip/server/internal/model"
 	"github.com/weaveclip/server/internal/repository"
 )
@@ -64,7 +66,10 @@ func (s *ProjectService) Create(userID uint, input CreateProjectInput) (*model.P
 func (s *ProjectService) GetProject(id, userID uint) (*model.Project, error) {
 	project, err := s.projects.Get(id)
 	if err != nil {
-		return nil, ErrProjectNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrProjectNotFound
+		}
+		return nil, err // 数据库故障不伪装成 404
 	}
 	if project.UserID != userID {
 		return nil, ErrProjectNotFound
