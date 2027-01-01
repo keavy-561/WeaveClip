@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Film, CheckCircle2, Download, Loader2, AlertCircle } from 'lucide-react';
+import { X, Film, CheckCircle2, Download, Loader2, AlertCircle, FileArchive } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { useEditorStore } from '@/stores/editorStore';
 import { renderService } from '@/services/generateService';
 import { watchRenderProgress } from '@/services/renderProgress';
 import { saveEditorTimeline } from '@/services/realWorkflow';
+import { interchangeService } from '@/services/interchangeService';
 import { resolveExportDimensions } from '@/utils/renderExport';
 import { isRealApiMode, isWebDemoMode } from '@/lib/utils';
 import { MOCK_ASSETS, getAssetThumb } from '@/data/mockProject';
@@ -38,6 +39,8 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
   const [savingFirst, setSavingFirst] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lightResult, setLightResult] = useState<LightExportResult | null>(null);
+  const [openFilmBusy, setOpenFilmBusy] = useState(false);
+  const [openFilmMsg, setOpenFilmMsg] = useState<string | null>(null);
   const demoMode = isWebDemoMode();
   const lightAbortRef = useRef<{ aborted: boolean } | null>(null);
 
@@ -54,6 +57,31 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
       setLightResult(null);
     }
   }, [open]);
+
+  // OpenFilm Protocol 0.1 互通导出：时间线 → film.html + 字幕 + 媒体 zip（WO16）
+  const handleExportOpenFilm = async () => {
+    if (openFilmBusy) return;
+    setOpenFilmBusy(true);
+    setOpenFilmMsg(null);
+    try {
+      // 先落当前编辑为新版本，导出始终基于最新时间线
+      await saveEditorTimeline(projectId, dslRef.current, 'openfilm-export');
+      const result = await interchangeService.exportOpenFilm(projectId);
+      const url = URL.createObjectURL(result.blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `WeaveClip-${projectId}-openfilm.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setOpenFilmMsg(result.warnings > 0 ? t('editor.openFilm.exportedWithNotes', { n: result.warnings }) : t('editor.openFilm.exported'));
+    } catch {
+      setOpenFilmMsg(t('editor.openFilm.exportFailed'));
+    } finally {
+      setOpenFilmBusy(false);
+    }
+  };
 
   // 网页演示版仅提供 Canvas + MediaRecorder 的轻量 WebM 导出
   useEffect(() => {
@@ -356,6 +384,20 @@ export function ExportDrawer({ projectId = 'demo-tokyo' }: { projectId?: string 
           )}
           <p className="text-[11px] leading-relaxed text-weave-txt3">{isRealApiMode() ? `${t('editor.export.realNotice')}${state === 'running' ? ` · ${t('editor.export.wsMode')}` : ''}` : t('editor.export.mockNotice')}</p>
         </div>
+
+        {isRealApiMode() && !demoMode && (
+          <div className="border-t border-weave-line p-5" data-testid="openfilm-export-section">
+            <label className="mb-1.5 block text-xs font-medium text-weave-txt2">{t('editor.openFilm.export')}</label>
+            <p className="mb-2.5 text-[10.5px] leading-relaxed text-weave-txt3">{t('editor.openFilm.hint')}</p>
+            <Button variant="outline" className="w-full" disabled={openFilmBusy} onClick={handleExportOpenFilm} data-testid="openfilm-export-btn">
+              {openFilmBusy ? <Loader2 size={13} className="animate-spin" /> : <FileArchive size={13} />}
+              {openFilmBusy ? t('editor.openFilm.exporting') : t('editor.openFilm.export')}
+            </Button>
+            {openFilmMsg && (
+              <p className="mt-2 text-[11px] text-weave-txt2" data-testid="openfilm-export-msg">{openFilmMsg}</p>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2 border-t border-weave-line p-5">
           {state === 'done' ? (

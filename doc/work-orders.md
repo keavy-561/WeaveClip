@@ -703,6 +703,16 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 
 **注**：ci.yml 的 lint job 由 `|| echo skipping` 改为强制 `pnpm run lint` 的改动与 desktop.yml 一并在工作流补丁中（令牌缺 workflow scope，待补权限后推送）。
 
+## 21. 第十五轮（WO16，2027-01-02）：OpenFilm 协议互通
+
+| 编号 | 事项 | 处置 |
+|---|---|---|
+| WO16-01 | 用户发现 OpenFilm（openfilm/openfilm，MIT，"open source AI video agent"）与 WeaveClip 定位相近，要求"把开源代码进行集成"。调研结论：两者渲染栈完全不同（OpenFilm = Electron/Playwright 逐帧渲染 `film.html` 网页，1800+ ts 文件、200+ 插件；WeaveClip = Go + FFmpeg 渲染 DSL），无法直接复用其代码 | 不嵌入代码，改为**协议互通**：Go `internal/interchange` 独立实现 OpenFilm Protocol 0.1 的解析 / 生成（`ParseOpenFilm`、`ImportOpenFilm`、`ExportOpenFilm`、WebVTT 解析/生成），`THIRD_PARTY_NOTICES.md` 补充归属声明 |
+| WO16-02 | 导入链路 | `POST /api/projects/:id/interchange/openfilm/import`：zip / film.html → 媒体经 `UploadService.ImportBytes` 入库并同步探针 → 片段/字幕转换为 DSL → `TimelineService.SaveInternal` 落为新版本；`<iframe>`、`speed-curve`、CSS 外观、隐藏/禁用、缺失素材、任意秒数淡入淡出近似等**全部进入 warnings**；无可播放片段返回 400；zip 防炸弹（4096 条目 / 2GB / 1GB 请求体 / 路径穿越拒绝）；BodyLimit 按精确路由模板豁免 |
+| WO16-03 | 导出链路 | `POST /api/projects/:id/interchange/openfilm/export`：最新时间线 → `film.html`（字幕首节在最上、视频轨倒序、`#t=in,out`、`at`、`speed/volume`、舞台盒子 + `rotate/opacity/filter`、`--of-cutout*`、`fade` → `overrides`、`rise/zoom` → 生成 `@keyframes`、转场 → 交替 section 重叠 + 淡入淡出）+ `subtitles/*.vtt` + `assets/<id>-<name>`（从存储读取媒体本体）+ `README.txt`（告警明细）；响应头 `X-WeaveClip-Warnings` |
+| WO16-04 | 前端入口 | 编辑器素材面板「导入 OpenFilm 工程」（真实模式、数字项目 ID 下显示；导入成功后重新加载项目并以 toast 报告版本 / 片段数 / 未完整转换项数）；导出抽屉「导出 OpenFilm 工程（.zip）」（先保存当前编辑为新版本再导出，下载 `WeaveClip-<id>-openfilm.zip`）；中英文 i18n |
+| WO16-05 | 测试 | Go：解析器（SPEC 样例：viewport/section/片段属性/overrides/captions、远程 src 拒绝）、VTT 往返、导入映射（scale/posX/posY/rotate/opacity/fade/muted 轨/字幕位置/告警）、导出 + 回读 + 完整往返时间核对、非法时间线拒绝；服务层：zip 导入→素材入库→导出 zip 含媒体本体、单 html 无媒体拒绝、zip 炸弹/路径穿越、存储缺媒体告警；handler：鉴权 404 / 200 / 下载头 / 400。前端 vitest 5 例（服务调用契约、真实模式入口显隐、导入后重载 + 告警文案、导出先保存后下载） |
+
 ---
 
 ## 变更记录
@@ -732,3 +742,4 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | 2027-01-01 | v2.8 | 第十二轮（WO13，§18）：剩余能力全量补齐——云端模板 API（templates 表/迁移 005 + GORM/Mock 仓库 + 服务 + 3 端点 + 前端首页接入）；支付后端（orders 表/users.plan/迁移 006 + Stripe Checkout 下单 + Webhook 验签幂等履约 + 套餐/订阅/订单查询）；Apple/微信登录（auth-worker apple.ts/wechat.ts + D1 迁移 0002 + providers 开关下发 + 前端登录页启用/回调）；可观测性（/api/metrics Prometheus 文本、队列 Stats、asynqmon 监控 UI、120 片段编译基准与 100 图片段 e2e）；桌面 CI（desktop.yml 三平台构建/可选签名/Release 附件 + desktop/package.json + frontendDist 修正 + ci auth-worker job）。外部凭据与账号级联调仍待人工。 |
 | 2027-01-01 | v2.9 | 第十三轮（WO14，§19）：后端专项审查收口——Asynq 重试耗尽统一终态钩子（Queue.SetFailureHook + analyze/render 落 failed + 终态通知，mock 内联同路径）；panic 统一恢复并 SkipRetry；渲染 completed 幂等守卫；GetProject/AssetService 不再把 DB 故障伪装 404；asset_handler/gorm_user_repo 错误判断 errors.Is 化；唯一约束冲突按 pg 错误码 23505 精确判定。WO12 申报的后端遗留项全部关闭。 |
 | 2027-01-02 | v3.0 | 第十四轮（WO15，§20）：工程卫生收尾——T01 前端 ESLint 真实接入（eslint9 扁平配置+依赖+锁文件+lint 脚本，7 处违规修复，本机 0 error）；B21 server/server.exe 出库并补 .gitignore；WO5-18 核实死代码已随 UI 2.0 删除并关单。ci lint 强制化改动随工作流补丁待推送。至此账本全部工单关闭（外部凭据/权限类事项除外）。 |
+| 2027-01-02 | v3.1 | 第十五轮（WO16，§21）：OpenFilm 协议互通——调研后确定以协议互通替代代码嵌入；Go `internal/interchange` 独立实现 OpenFilm Protocol 0.1 的 film.html ⇄ 时间线 DSL 双向转换（含 WebVTT 双向），新增导入/导出端点与 BodyLimit 精确豁免，`UploadService.ImportBytes` 供包内媒体入库；编辑器导入/导出入口 + i18n；三方归属声明、api.md v1.5、README 互通章节；Go + vitest 覆盖往返与安全边界。 |

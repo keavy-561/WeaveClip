@@ -684,6 +684,43 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 ### `GET /api/billing/orders`（鉴权）
 响应 200：`{ "orders": [ ... ] }`（最新在前）。
 
+## OpenFilm 协议互通（WO16）
+
+与开源项目 [OpenFilm](https://github.com/openfilm/openfilm)（MIT）的 **OpenFilm Protocol 0.1** 工程格式互通：OpenFilm 以 `film.html` 描述影片（`<section>` 为轨道、`<video>/<img>/<audio>` 为片段、`<track kind="captions">` 为字幕），WeaveClip 以时间线 DSL 描述影片。两端点在两种格式之间双向转换，媒体随工程一起流动。
+
+### `POST /api/projects/:id/interchange/openfilm/import`（鉴权）
+请求体为 **OpenFilm 工程 zip**（`Content-Type: application/zip`，包含 `film.html` 与其引用的媒体/字幕）或 **单个 `film.html`**（`Content-Type: text/html`）。该路由不受全局 BodyLimit 约束，但上限 1GB；zip 最多 4096 个条目、解压总量 2GB。
+
+处理流程：
+1. zip 内被 `film.html` 引用的媒体（按相对路径，找不到时按唯一文件名兜底）写入项目存储并创建为 `ready` 素材（同步执行元数据探针），字幕 VTT 随包读取；
+2. 片段映射：`video/img` → `video` 轨、`audio` → `audio` 轨、`<track kind="captions">` → `text` 轨；`#t=in,out` → `trimIn/trimOut`，`at` → `start`，`speed`/`volume`/`muted`、`style` 的 `left/top/width/height` → `scale/posX/posY`，`rotate`/`opacity`、`overrides.fade` → `animIn/animOut: fade`；
+3. 转换结果保存为项目时间线的**新版本**（label `openfilm-import`）。
+
+无法对应的部分（`<iframe>` 页面、`speed-curve`、CSS 外观如 `border-radius`、隐藏轨道、禁用片段、非项目素材、任意秒数淡入淡出被固定 0.35s 动画窗近似）**逐条写入 `warnings`**，不静默丢弃；如果没有任何片段可导入，返回 400 而不是生成空时间线。
+
+响应 200：
+```json
+{
+  "import": {
+    "version": 7,
+    "importedClips": 12,
+    "assets": [{ "id": 31, "fileName": "a.mp4", "type": "video", "src": "media/a.mp4" }],
+    "warnings": ["clip \"page-1\": OpenFilm feature \"page\" has no WeaveClip equivalent; imported without it"]
+  }
+}
+```
+
+错误：400 `invalid interchange payload: …`（zip 损坏 / 无 `film.html` / 无可播放片段）、404 项目不存在。
+
+### `POST /api/projects/:id/interchange/openfilm/export`（鉴权）
+把项目**最新时间线版本**导出为 OpenFilm 工程，响应 `application/zip`（`Content-Disposition: attachment`）：
+- `film.html`：字幕轨为第一个 `<section>`（协议规定首节在最上层），视频轨按 WeaveClip 主轨在底、叠加轨在上的顺序倒序输出；`scale/posX/posY` → 舞台盒子，`rotate/opacity` → CSS，`brightness/contrast/effectType` → CSS `filter`，`cutout` → `--of-cutout*`；`animIn/animOut` 的 `fade` → `overrides.fade`，`rise/zoom` → 生成的 `@keyframes`；与下一片段的 `transition` → 相邻片段放入交替 `<section>` 并按渲染编译器同一公式重叠（`min(0.4, 0.4×较短片段)`）+ 淡入淡出，非 `fade` 类转场按交叉淡化近似并告警；
+- `subtitles/<track>.vtt`：文本轨 → WebVTT cue（`line:` 由 `position` 换算，`::cue` 近似字体/颜色/字号）；
+- `assets/<assetId>-<fileName>`：从对象存储读取的媒体本体（存储中缺失时在 `warnings` 中报告）；
+- `README.txt`：转换说明与告警明细。
+
+响应头 `X-WeaveClip-Warnings` 为告警条数。错误：404 项目/时间线不存在，400 时间线结构非法。
+
 ## 运维指标
 
 ### `GET /api/metrics`
@@ -727,4 +764,5 @@ Prometheus 文本格式（`Content-Type: text/plain; version=0.0.4`）。配置 
 | 2026-09-19 | v1.1 | 更新为目标契约：补齐 PATCH /projects/:id、素材 presign/confirm、timeline 版本化 GET/PUT、analyze/analysis、generate/generations（含 need_input 追问）、chat、render/renders 与 WebSocket 渲染进度端点契约；按 D1 注明单步素材注册为 mock/调试用途；按 D2 统一 WS 路径参数为 :renderId；路径参数统一为 :id；错误码表新增 422。 |
 | 2027-01-01 | v1.2 | 补记已实现端点：`GET/PUT /api/settings/ai`（BYOK，响应同时提供扁平字段与 `setting`）、`GET /api/assets/:id/stream`、`GET /api/projects/:id/timeline/versions`、`GET /api/renders/:id/download`、chat `dryRun`/`stream` SSE、generate 的 `aspectRatio`/`durationSec`/`autoCaption`/`autoMusic`。分析任务额外写入 `beats` 与 `multicam`；渲染默认启用 -14 LUFS 响度归一。 |
 | 2027-01-01 | v1.3 | BYOK 由仅对话扩展到 `/generate`、`/ai/outline` 与 Whisper 转写（生成 / `/analyze`）；DSL 片段新增 `effectType`（`vivid`/`mono`/`vintage`，渲染生效）；主轨 `params.opacity`、`params.cutout` 与 `animIn`/`animOut` 的 `rise`/`zoom` 进入 FFmpeg 成片；字幕 `style.animation` 支持 `fadeIn`/`pop`/`typewriter`。 |
+| 2027-01-02 | v1.5 | 新增 OpenFilm 协议互通端点（`POST /api/projects/:id/interchange/openfilm/import|export`）：OpenFilm 工程 zip / `film.html` 导入为时间线新版本（媒体入库为素材、字幕转文本轨、无法对应项逐条告警），最新时间线导出为含 `film.html` + 字幕 + 媒体的 OpenFilm 工程 zip；导入路由豁免全局 BodyLimit（自行限制 1GB）。 |
 | 2027-01-01 | v1.4 | 新增云端模板端点（`GET/POST/DELETE /api/templates`）；新增支付端点（`GET /api/billing/plans`、`POST /api/billing/checkout`、`POST /api/billing/webhook`、`GET /api/billing/subscription|orders`）；新增 `GET /api/metrics` 运维指标与对应错误码。 |

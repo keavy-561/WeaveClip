@@ -109,6 +109,12 @@ flowchart LR
 | **支付后端（Stripe Checkout）** | `orders` 表 + `users.plan/plan_expires_at`（迁移 006）；`GET /api/billing/plans`（免费 / Pro 月付 ¥29 / Pro 年付 ¥199）、`POST /api/billing/checkout`（服务端创建 Stripe Checkout Session，`price_data` 无需预建 Price）、`POST /api/billing/webhook`（`Stripe-Signature` HMAC-SHA256 验签 + ±5 分钟容忍窗，金额/币种核对，幂等履约，续费顺延）、`GET /api/billing/subscription` 与 `/orders`。未配置 `STRIPE_SECRET_KEY` 时下单返回 503 `BILLING_NOT_CONFIGURED` |
 | **可观测性** | `GET /api/metrics` 输出 Prometheus 文本：HTTP 请求计数与耗时（按路由模板）、队列入队/处理计数、队列 `pending/active/scheduled/retry` 深度、uptime 与 goroutines；`METRICS_TOKEN` 可开启 Bearer/`?token=` 保护；`docker-compose.yml` 内置 `asynqmon`（:8081）队列监控面板 |
 
+### 🔁 OpenFilm 协议互通
+
+| 部分 | 实现 |
+| --- | --- |
+| **协议互通（OpenFilm Protocol 0.1）** | [OpenFilm](https://github.com/openfilm/openfilm)（MIT，开源 AI 视频 agent）用 `film.html` 描述影片，WeaveClip 用时间线 DSL；两者渲染栈不同，因此 WeaveClip 以 Go 独立实现该协议的解析 / 生成（`server/internal/interchange`，未复制其源码，归属见 `THIRD_PARTY_NOTICES.md`）。**导入** `POST /api/projects/:id/interchange/openfilm/import`：上传 OpenFilm 工程 zip（或单个 `film.html`），包内媒体入库为项目素材，`<video>/<img>/<audio>` 片段、`#t=in,out`、`speed/volume`、舞台盒子位置、`rotate/opacity`、`overrides.fade` 与 `<track kind="captions">` 字幕转换为时间线新版本，无法对应的特性逐条告警；**导出** `POST /api/projects/:id/interchange/openfilm/export`：最新时间线生成含 `film.html` + WebVTT 字幕 + 媒体本体的 zip，可在 OpenFilm 中直接打开。编辑器素材面板与导出抽屉各有入口 |
+
 ### 🌐 官网、统一身份认证与网页演示版
 
 | 部分 | 实现 |
