@@ -39,6 +39,9 @@ type GenerateService struct {
 	store          storage.Storage
 	whisperAPIKey  string
 	whisperBaseURL string
+	// BYOK：按用户解析生成管线与转写配置（返回 nil / 空串时回退上面的全局配置）
+	pipelineResolver func(userID uint) *ai.Pipeline
+	whisperResolver  func(userID uint) (apiKey, baseURL string)
 }
 
 // GenerateOptions 一键生成参数：画幅、目标时长、自动字幕与自动配乐开关。
@@ -55,6 +58,34 @@ func (s *GenerateService) WithMediaTools(store storage.Storage, whisperAPIKey, w
 	s.whisperAPIKey = whisperAPIKey
 	s.whisperBaseURL = whisperBaseURL
 	return s
+}
+
+// SetPipelineResolver 注入按用户解析的 BYOK 生成管线（返回 nil 时回退全局 pipeline）。
+func (s *GenerateService) SetPipelineResolver(fn func(userID uint) *ai.Pipeline) {
+	s.pipelineResolver = fn
+}
+
+// SetWhisperResolver 注入按用户解析的 BYOK 转写配置（返回空 key 时回退全局配置）。
+func (s *GenerateService) SetWhisperResolver(fn func(userID uint) (apiKey, baseURL string)) {
+	s.whisperResolver = fn
+}
+
+func (s *GenerateService) pipelineFor(userID uint) *ai.Pipeline {
+	if s.pipelineResolver != nil {
+		if p := s.pipelineResolver(userID); p != nil {
+			return p
+		}
+	}
+	return s.pipeline
+}
+
+func (s *GenerateService) whisperFor(userID uint) (apiKey, baseURL string) {
+	if s.whisperResolver != nil {
+		if key, base := s.whisperResolver(userID); strings.TrimSpace(key) != "" {
+			return key, base
+		}
+	}
+	return s.whisperAPIKey, s.whisperBaseURL
 }
 
 // NewGenerateService 创建生成服务。
@@ -107,18 +138,19 @@ func (s *GenerateService) StartGeneration(projectID, userID uint, prompt string,
 	if err := s.generations.Create(gen); err != nil {
 		return nil, err
 	}
-	go s.run(*gen, usableAssets, opt)
+	go s.run(*gen, userID, usableAssets, opt)
 	return gen, nil
 }
 
-func (s *GenerateService) ensureAssetTranscript(ctx context.Context, asset *model.Asset) {
+func (s *GenerateService) ensureAssetTranscript(ctx context.Context, userID uint, asset *model.Asset) {
 	if s.store == nil || asset.StoragePath == "" {
 		return
 	}
 	if ai.ExtractTranscriptText(*asset) != "" {
 		return
 	}
-	if !media.WhisperAvailable(s.whisperAPIKey) {
+	apiKey, baseURL := s.whisperFor(userID)
+	if !media.WhisperAvailable(apiKey) {
 		// 本地 whisper 与 API Key 均不可用时直接跳过，避免白白下载大体积素材
 		return
 	}
@@ -130,7 +162,7 @@ func (s *GenerateService) ensureAssetTranscript(ctx context.Context, asset *mode
 		return
 	}
 	defer cleanup()
-	tr, asrErr := media.TranscribeAuto(actx, local, s.whisperAPIKey, s.whisperBaseURL)
+	tr, asrErr := media.TranscribeAuto(actx, local, apiKey, baseURL)
 	patch := map[string]any{}
 	if asrErr != nil {
 		if errors.Is(asrErr, media.ErrWhisperUnavailable) {
@@ -315,7 +347,7 @@ func extractBeatTimes(raw []byte) []float64 {
 	return out
 }
 
-func (s *GenerateService) run(gen model.Generation, _ []model.Asset, opt GenerateOptions) {
+func (s *GenerateService) run(gen model.Generation, userID uint, _ []model.Asset, opt GenerateOptions) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("generate pipeline panic", "generationId", gen.ID, "panic", r)
@@ -338,7 +370,7 @@ func (s *GenerateService) run(gen model.Generation, _ []model.Asset, opt Generat
 		for i := range allAssets {
 			a := &allAssets[i]
 			if a.Type == "video" || a.Type == "audio" {
-				s.ensureAssetTranscript(context.Background(), a)
+				s.ensureAssetTranscript(context.Background(), userID, a)
 			}
 		}
 		byID := map[uint]model.Asset{}
@@ -363,7 +395,7 @@ func (s *GenerateService) run(gen model.Generation, _ []model.Asset, opt Generat
 		runPrompt = fmt.Sprintf("%s\n【创作约束】画幅比例 %s，目标成片时长约 %.0f 秒（用户明确选择的参数，请优先遵守）。",
 			runPrompt, ratio, opt.DurationSec)
 	}
-	result, err := s.pipeline.Run(ctx, runPrompt, usableAssets)
+	result, err := s.pipelineFor(userID).Run(ctx, runPrompt, usableAssets)
 	if err != nil {
 		if errors.Is(err, ai.ErrLLMNotConfigured) {
 			s.fail(&gen, "llm not configured")

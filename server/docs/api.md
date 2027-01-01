@@ -9,7 +9,7 @@ Base URL: `/api`
 - 失败响应统一结构：`{ "success": false, "code": "...", "message": "...", "request_id": "uuid" }`。
 - `DELETE` 成功返回 `204 No Content`。
 - 所有受保护端点需在 `Authorization: Bearer <token>` 中携带 JWT。
-- 文档定位（2026-09-19 v1.1）：本文件为目标契约，覆盖已实现与待实现端点；未实现端点按 `doc/work-orders.md` 工单逐步落地，路径参数统一使用 `:id`。
+- 文档定位（2026-09-19 v1.1）：本文件为接口契约，列出已实现端点；后续新增端点同步在此登记并在文末变更记录注明。
 
 ## 公开端点
 
@@ -122,6 +122,8 @@ Base URL: `/api`
 ### `GET /api/settings/ai`
 
 读取当前用户的 BYOK 模型配置。密钥只返回脱敏值。响应同时包含扁平字段（`kind` / `baseUrl` / `apiKey` / `model`）与嵌套 `setting`，兼容网页设置面板。
+
+该配置按用户解析后同时用于：对话剪辑 `/chat`（harness 工具调用）、一句话生成 `/generate`、四幕大纲 `/ai/outline`，以及 OpenAI 兼容类型下的 Whisper 转写（生成前补转写、`/analyze` 分析任务按项目属主解析）。未配置或类型不适用时回退服务端环境变量（`OPENAI_*` / `ANTHROPIC_*`）。
 
 ### `PUT /api/settings/ai`
 
@@ -622,3 +624,4 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 |---|---|---|
 | 2026-09-19 | v1.1 | 更新为目标契约：补齐 PATCH /projects/:id、素材 presign/confirm、timeline 版本化 GET/PUT、analyze/analysis、generate/generations（含 need_input 追问）、chat、render/renders 与 WebSocket 渲染进度端点契约；按 D1 注明单步素材注册为 mock/调试用途；按 D2 统一 WS 路径参数为 :renderId；路径参数统一为 :id；错误码表新增 422。 |
 | 2027-01-01 | v1.2 | 补记已实现端点：`GET/PUT /api/settings/ai`（BYOK，响应同时提供扁平字段与 `setting`）、`GET /api/assets/:id/stream`、`GET /api/projects/:id/timeline/versions`、`GET /api/renders/:id/download`、chat `dryRun`/`stream` SSE、generate 的 `aspectRatio`/`durationSec`/`autoCaption`/`autoMusic`。分析任务额外写入 `beats` 与 `multicam`；渲染默认启用 -14 LUFS 响度归一。 |
+| 2027-01-01 | v1.3 | BYOK 由仅对话扩展到 `/generate`、`/ai/outline` 与 Whisper 转写（生成 / `/analyze`）；DSL 片段新增 `effectType`（`vivid`/`mono`/`vintage`，渲染生效）；主轨 `params.opacity`、`params.cutout` 与 `animIn`/`animOut` 的 `rise`/`zoom` 进入 FFmpeg 成片；字幕 `style.animation` 支持 `fadeIn`/`pop`/`typewriter`。 |

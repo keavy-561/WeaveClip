@@ -194,6 +194,10 @@ func main() {
 		pipeline.EnableHeuristic = true
 	}
 
+	// BYOK：用户在设置里填入自己的模型密钥时，按用户解析模型（桌面端密钥只存本机）。
+	// 对话（harness.LLM）、一句话生成（ai.Pipeline）、四幕大纲（ai.LLMClient）与 Whisper 转写共用这份配置。
+	aiSettings := service.NewAISettingsService(func() *gorm.DB { return db })
+
 	var generationRepo repository.GenerationRepository
 	if db != nil {
 		generationRepo = repository.NewGormGenerationRepo(db)
@@ -202,8 +206,16 @@ func main() {
 	}
 	generateService := service.NewGenerateService(generationRepo, projectService, assetRepo, timelineService, pipeline)
 	generateService.WithMediaTools(store, cfg.AI.OpenAIKey, cfg.AI.OpenAIBaseURL)
+	generateService.SetPipelineResolver(func(userID uint) *ai.Pipeline {
+		if client := aiSettings.LLMClientFor(userID); client != nil {
+			return ai.NewPipeline(client)
+		}
+		return nil
+	})
+	generateService.SetWhisperResolver(aiSettings.WhisperConfigFor)
 	generateHandler := handler.NewGenerateHandler(generateService)
 	aiHandler := handler.NewAIHandler(llmClient)
+	aiHandler.SetLLMResolver(aiSettings.LLMClientFor)
 
 	var editRepo repository.EditRepository
 	if db != nil {
@@ -218,8 +230,7 @@ func main() {
 		slog.Info("agent harness enabled for chat editing", "llm", agentLLM.Name())
 	}
 	chatService := service.NewChatServiceWithAgent(projectService, assetRepo, timelineService, editRepo, llmClient, agentLLM)
-	// BYOK：用户在设置里填入自己的模型密钥时，按用户解析 harness 模型（桌面端密钥只存本机）
-	aiSettings := service.NewAISettingsService(func() *gorm.DB { return db })
+	// BYOK：对话按用户解析 harness 模型（与生成/大纲共用同一份 aiSettings）
 	chatService.SetAgentLLMResolver(aiSettings.LLMFor)
 	chatHandler := handler.NewChatHandler(chatService)
 	aiSettingsHandler := handler.NewAISettingsHandler(aiSettings)
@@ -249,6 +260,14 @@ func main() {
 		Vision:         visionClient,
 		WhisperAPIKey:  cfg.AI.OpenAIKey,
 		WhisperBaseURL: cfg.AI.OpenAIBaseURL,
+		// BYOK：分析任务按项目属主解析 Whisper 配置（桌面端单机为内联执行，与 server 同进程）
+		WhisperResolver: func(projectID uint) (string, string) {
+			p, err := projectRepo.Get(projectID)
+			if err != nil || p == nil {
+				return "", ""
+			}
+			return aiSettings.WhisperConfigFor(p.UserID)
+		},
 	})
 	analyzeService := service.NewAnalyzeService(taskRepo, projectService, assetRepo, taskQueue)
 	analyzeHandler := handler.NewAnalyzeHandler(analyzeService)

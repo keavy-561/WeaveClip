@@ -383,6 +383,36 @@ export function LeftLibrary() {
                 </button>
               ))}
             </div>
+            {activeTool === 'effects' && (
+              <div>
+                <div className="mb-2 text-xs font-medium text-weave-txt2">{t('editor.fxTitle')}</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { value: 'vivid', label: t('editor.fxVivid') },
+                    { value: 'mono', label: t('editor.fxMono') },
+                    { value: 'vintage', label: t('editor.fxVintage') },
+                  ].map((fx) => (
+                    <button
+                      key={fx.value}
+                      type="button"
+                      onClick={() => {
+                        const next = selectedClipForParams?.effectType === fx.value ? 'none' : fx.value;
+                        updateSelectedClip({ effectType: next }, t('editor.fxLabel'));
+                        flash(t('editor.fxApplied'));
+                      }}
+                      className={cn(
+                        'rounded-lg border py-2 text-xs cursor-pointer',
+                        selectedClipForParams?.effectType === fx.value
+                          ? 'border-weave-teal bg-weave-teal/5 text-weave-teal'
+                          : 'border-weave-line bg-weave-elev hover:border-weave-teal/50'
+                      )}
+                    >
+                      {fx.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between rounded-lg border border-weave-line bg-weave-elev px-3 py-2.5 text-xs">
               <span>{t('editor.inspector.denoise')}</span>
               <Switch

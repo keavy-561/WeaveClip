@@ -6,6 +6,26 @@ import { createDefaultDSL, MOCK_ASSETS } from '@/data/mockProject';
 import { applyOperations, findClipAtPlayhead, recalcDuration, revertOperations, snapPosition } from '@/utils/timelineOps';
 import { insertHighlightSegment, insertTranscriptCaptionClips } from '@/utils/insightInsert';
 
+const BRAND_COLOR_KEY = 'weave:brandColor';
+const DEFAULT_BRAND_COLOR = '#2DD4BF';
+
+function loadBrandColor(): string {
+  try {
+    const v = localStorage.getItem(BRAND_COLOR_KEY);
+    return v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : DEFAULT_BRAND_COLOR;
+  } catch {
+    return DEFAULT_BRAND_COLOR;
+  }
+}
+
+function saveBrandColor(color: string): void {
+  try {
+    if (/^#[0-9a-fA-F]{6}$/.test(color)) localStorage.setItem(BRAND_COLOR_KEY, color);
+  } catch {
+    // 无 localStorage（SSR / 隐私模式）时仅本次会话生效
+  }
+}
+
 export interface ProposalLine {
   label: string;
   delta?: string;
@@ -133,7 +153,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     magnetEnabled: true,
     exportOpen: false,
     lastEditLabel: '初始化',
-    brandColor: '#2DD4BF',
+    brandColor: loadBrandColor(),
 
     setPlayhead: (sec) =>
       set((s) => ({ playhead: Math.max(0, Math.min(s.dsl.duration, sec)) })),
@@ -153,7 +173,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setMagnetEnabled: (enabled) => set({ magnetEnabled: enabled }),
     setExportOpen: (open) => set({ exportOpen: open }),
     setProjectTitle: (title) => set({ projectTitle: title }),
-    setBrandColor: (color) => set({ brandColor: color }),
+    setBrandColor: (color) => {
+      saveBrandColor(color);
+      set({ brandColor: color });
+    },
 
     undo: () =>
       set((s) => {

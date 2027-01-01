@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/weaveclip/server/internal/ai"
 	"github.com/weaveclip/server/internal/harness"
 	"github.com/weaveclip/server/internal/model"
 )
@@ -53,6 +54,48 @@ func (s *AISettingsService) Get(userID uint) (*model.AISetting, bool) {
 	out := *row
 	out.APIKey = harness.RedactedKey(row.APIKey)
 	return &out, true
+}
+
+// RawGet 返回未脱敏的 BYOK 配置，仅供服务端内部构造模型 / 转写客户端使用（绝不直接对外返回）。
+func (s *AISettingsService) RawGet(userID uint) (*model.AISetting, bool) {
+	row, err := s.load(userID)
+	if err != nil || strings.TrimSpace(row.APIKey) == "" {
+		return nil, false
+	}
+	return row, true
+}
+
+// LLMClientFor 按用户 BYOK 配置构造 ai.LLMClient（/generate 一句话生成与 /ai/outline 四幕大纲使用）；
+// 未配置返回 nil，调用方回退服务端全局模型配置。
+func (s *AISettingsService) LLMClientFor(userID uint) ai.LLMClient {
+	row, ok := s.RawGet(userID)
+	if !ok {
+		return nil
+	}
+	if strings.EqualFold(row.Kind, "anthropic") {
+		return ai.BuildLLMClient(ai.LLMConfig{
+			Provider:         "anthropic",
+			AnthropicKey:     row.APIKey,
+			AnthropicBaseURL: row.BaseURL,
+			AnthropicModel:   row.Model,
+		})
+	}
+	return ai.BuildLLMClient(ai.LLMConfig{
+		Provider:      "openai",
+		OpenAIKey:     row.APIKey,
+		OpenAIBaseURL: row.BaseURL,
+		OpenAIModel:   row.Model,
+	})
+}
+
+// WhisperConfigFor 返回该用户可用于语音转写的 OpenAI 兼容配置（Anthropic 无转写接口）。
+// 未配置或非 OpenAI 兼容类型时返回空串，调用方回退服务端全局配置。
+func (s *AISettingsService) WhisperConfigFor(userID uint) (apiKey, baseURL string) {
+	row, ok := s.RawGet(userID)
+	if !ok || strings.EqualFold(row.Kind, "anthropic") {
+		return "", ""
+	}
+	return row.APIKey, row.BaseURL
 }
 
 // Save 校验并保存；空 APIKey 表示沿用已保存的密钥。

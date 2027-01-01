@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/weaveclip/server/internal/ai"
@@ -29,9 +30,11 @@ type Deps struct {
 	ToolsOK        bool
 	WhisperAPIKey  string
 	WhisperBaseURL string
-	LLM            ai.LLMClient
-	Vision         ai.VisionClient // 多模态客户端（key 缺失时为 nil，Vision 步骤降级）
-	FetchMax       int64
+	// WhisperResolver 按项目解析属主的 BYOK Whisper 配置（返回空 key 时回退 WhisperAPIKey/WhisperBaseURL）
+	WhisperResolver func(projectID uint) (apiKey, baseURL string)
+	LLM             ai.LLMClient
+	Vision          ai.VisionClient // 多模态客户端（key 缺失时为 nil，Vision 步骤降级）
+	FetchMax        int64
 }
 
 // Register 把所有任务处理器注册到队列。
@@ -127,6 +130,16 @@ func (d Deps) markAnalyzeFailed(taskResultID uint, msg string) {
 	_ = d.Tasks.Update(task)
 }
 
+// whisperFor 返回本次分析使用的 Whisper 配置：优先项目属主的 BYOK 设置，其次服务端全局配置。
+func (d Deps) whisperFor(projectID uint) (apiKey, baseURL string) {
+	if d.WhisperResolver != nil {
+		if key, base := d.WhisperResolver(projectID); strings.TrimSpace(key) != "" {
+			return key, base
+		}
+	}
+	return d.WhisperAPIKey, d.WhisperBaseURL
+}
+
 // analyzeAsset 处理单个素材；失败记录在返回值中而不中断整个任务。
 func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]any {
 	out := map[string]any{"assetId": asset.ID, "status": "processed"}
@@ -147,7 +160,8 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 		d.saveAnalysis(asset, analysis)
 		return out
 	}
-	if asset.Type == "audio" && !media.WhisperAvailable(d.WhisperAPIKey) && !d.ToolsOK {
+	whisperKey, whisperBaseURL := d.whisperFor(asset.ProjectID)
+	if asset.Type == "audio" && !media.WhisperAvailable(whisperKey) && !d.ToolsOK {
 		analysis["status"] = "skipped"
 		analysis["transcriptStatus"] = "whisper not available"
 		analysis["reason"] = "whisper not available"
@@ -187,7 +201,7 @@ func (d Deps) analyzeAsset(ctx context.Context, asset *model.Asset) map[string]a
 	}
 
 	// 2) Whisper ASR（本地 whisper CLI 优先，否则 OpenAI 兼容 Whisper API）
-	if transcript, asrErr := media.TranscribeAuto(ctx, local, d.WhisperAPIKey, d.WhisperBaseURL); asrErr != nil {
+	if transcript, asrErr := media.TranscribeAuto(ctx, local, whisperKey, whisperBaseURL); asrErr != nil {
 		if errors.Is(asrErr, media.ErrWhisperUnavailable) {
 			analysis["transcriptStatus"] = "whisper not available"
 		} else {

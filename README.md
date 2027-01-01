@@ -172,7 +172,7 @@ cd server && APP_ENV=desktop go run ./cmd/server
 # 桌面端通过 sidecar 方式启动同一二进制，详见 desktop/README.md
 ```
 
-在应用内配置模型：真实后端模式下，顶栏齿轮 →「AI 模型设置」（`web/src/components/AISettingsDialog.tsx`）填写 Provider / API Key / Base URL / 模型名，保存后对话剪辑与 Agent 工具调用立即使用该模型；Key 仅发往本机 Go 服务，不写浏览器存储。
+在应用内配置模型：真实后端模式下，顶栏齿轮 →「AI 模型设置」（`web/src/components/AISettingsDialog.tsx`）填写 Provider / API Key / Base URL / 模型名，保存后**对话剪辑与 Agent 工具调用、一句话生成（`/generate`）、四幕大纲（`/ai/outline`）**立即使用该模型；OpenAI 兼容配置同时用于 **Whisper 语音转写**（生成前补转写与 `/analyze` 分析任务）。未配置 BYOK 的用户回退服务端环境变量（桌面单机无环境变量时回退启发式）。Key 仅发往本机 Go 服务，不写浏览器存储。
 
 ### 🚀 快速开始
 
@@ -228,10 +228,11 @@ pnpm dev
 | --- | --- |
 | 封装与编码 | `mp4`（libx264 + aac）、`mov`（libx264 + aac 256k）、`webm`（libvpx-vp9 + libopus）；`high`/`mid`/`low` 映射 CRF |
 | 主视频轨 | 支持图片片段循环时长、源区间 `trim` 与倍速 `setpts`、相邻片段 `xfade` 转场（防注入白名单）、无转场硬切 concat、时间线空隙自动补黑场 |
-| 画面参数 | 百分比亮度/对比度 → `eq` 量纲；缩放/位移/旋转叠到黑画布；`params.interp` 开启运动补偿光流插帧 `minterpolate` |
+| 画面参数 | 百分比亮度/对比度 → `eq` 量纲；缩放/位移/旋转叠到黑画布；主轨与画中画的不透明度 `colorchannelmixer=aa` 与色度键抠像 `chromakey` 均生效；`effectType` 氛围特效映射 `vivid`（提饱和）/`mono`（去色）/`vintage`（棕褐）；`params.interp` 开启运动补偿光流插帧 `minterpolate` |
+| 出入场动画 | 淡入淡出 `fade`；上浮 = 黑画布 `overlay` 的 y 位移表达式随时间上移；渐显放大 = `scale` 逐帧（`eval=frame`）从 88% 放大到 100%，出场 100%→110% |
 | 画中画与抠像 | 叠加全部非主视频轨片段（非只取第一条）：`scale`/`posX`/`posY`/`rotate`/`opacity` 控制几何与透明度，开启抠像时应用 `chromakey` 色度键 |
 | 音频混音 | 主轨与画中画**原视频声** + 所有音频轨片段共同混音：`atempo`（保持音调）或 `asetrate`（变速变调）、`afftdn` 人声降噪、`volume` 音量、`adelay` 按时间线对齐，`amix` 后加 `alimiter` 防爆音 |
-| 字幕烧录 | 生成带样式的 ASS 字幕（字号、颜色、顶部/居中/底部位置、字体），通过 libass 烧录；Docker 镜像内置 `font-noto-cjk` 与文泉驿字体，中文不乱码 |
+| 字幕烧录 | 生成带样式的 ASS 字幕（字号、颜色、顶部/居中/底部位置、字体），`style.animation` 支持 `fadeIn`（`\fad`）、`pop`（缩放回弹）、`typewriter`（逐字前缀事件），通过 libass 烧录；Docker 镜像内置 `font-noto-cjk` 与文泉驿字体，中文不乱码 |
 
 #### 模型与对象存储环境变量
 

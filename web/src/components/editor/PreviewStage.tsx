@@ -62,6 +62,12 @@ export function PreviewStage() {
   const pPosY = Number(activeMainClip?.params?.posY ?? 0);
   const brightness = activeMainClip?.brightness ?? 0;
   const contrast = activeMainClip?.contrast ?? 0;
+  // 氛围特效预览（与后端 FFmpeg 渲染保持同义：vivid 提饱和 / mono 去色 / vintage 棕褐）
+  const effectCss =
+    activeMainClip?.effectType === 'vivid' ? ' saturate(1.4)'
+      : activeMainClip?.effectType === 'mono' ? ' grayscale(1)'
+        : activeMainClip?.effectType === 'vintage' ? ' sepia(0.45) contrast(0.95)'
+          : '';
 
   const toggleFullscreen = () => {
     try {
@@ -124,7 +130,7 @@ export function PreviewStage() {
             alt="preview frame"
             className="h-full w-full object-cover"
             style={{
-              filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})`,
+              filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})${effectCss}`,
               transform: `translate(${pPosX / 19.2}%, ${pPosY / 10.8}%) scale(${pScale / 100}) rotate(${pRotate}deg)`,
               opacity: pOpacity / 100,
             }}
@@ -139,7 +145,7 @@ export function PreviewStage() {
               testId="preview-video"
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               style={{
-                filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})`,
+                filter: `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100})${effectCss}`,
                 transform: `translate(${pPosX / 19.2}%, ${pPosY / 10.8}%) scale(${pScale / 100}) rotate(${pRotate}deg)`,
                 opacity: pOpacity / 100,
               }}

@@ -45,6 +45,7 @@ type DSLClip struct {
 	Brightness *float64       `json:"brightness,omitempty"`
 	Contrast   *float64       `json:"contrast,omitempty"`
 	Transition string         `json:"transition,omitempty"` // 与下一片段间的转场：fade|wipeleft|slideup 等（xfade）
+	EffectType string         `json:"effectType,omitempty"` // 画面氛围特效：vivid|mono|vintage（FFmpeg 渲染）
 	Text       string         `json:"text,omitempty"`
 	Params     map[string]any `json:"params,omitempty"` // 缩放/位移/旋转/透明度/动画/降噪/补帧/保持音调/抠像参数
 	Style      map[string]any `json:"style,omitempty"`  // 字幕样式：font, size, color, position(top|center|bottom)
