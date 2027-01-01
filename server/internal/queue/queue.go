@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/hibiken/asynq"
+
+	"github.com/weaveclip/server/internal/metrics"
 )
 
 // 任务类型常量。
@@ -29,6 +32,19 @@ type Queue struct {
 	handlers map[string]Handler
 	redisOpt asynq.RedisClientOpt
 	nextID   int64
+
+	// inlineActive 记录 mock 模式正在内联执行的任务数（供 /metrics 与 Stats 观测）。
+	inlineMu     sync.Mutex
+	inlineActive map[string]*atomic.Int64
+}
+
+// Stat 单个队列的实时深度（真实模式来自 asynq Inspector，mock 模式为内联在途数）。
+type Stat struct {
+	Type      string
+	Pending   int
+	Active    int
+	Scheduled int
+	Retry     int
 }
 
 // New 创建队列：redisAddr 为空时进入 mock 模式（内联执行，无需 Redis）。
@@ -38,7 +54,7 @@ func New(redisAddr string) *Queue {
 
 // NewWithAuth 创建带 Redis 密码与 DB 编号的队列（生产 Redis 常启用 AUTH）。
 func NewWithAuth(redisAddr, password string, db int) *Queue {
-	q := &Queue{handlers: map[string]Handler{}}
+	q := &Queue{handlers: map[string]Handler{}, inlineActive: map[string]*atomic.Int64{}}
 	if redisAddr == "" {
 		q.mock = true
 		q.mux = asynq.NewServeMux()
@@ -55,10 +71,49 @@ func (q *Queue) Mock() bool { return q.mock }
 
 // Register 注册任务处理器（两种模式共用同一份注册逻辑）。
 func (q *Queue) Register(typeName string, h Handler) {
-	q.handlers[typeName] = h
+	// 统一包装：记录处理结果计数（真实与 mock 两种执行路径共用）
+	wrapped := func(ctx context.Context, payload []byte) error {
+		err := h(ctx, payload)
+		metrics.Default().RecordProcessed(typeName, err == nil)
+		return err
+	}
+	q.handlers[typeName] = wrapped
 	q.mux.HandleFunc(typeName, func(ctx context.Context, t *asynq.Task) error {
-		return h(ctx, t.Payload())
+		return wrapped(ctx, t.Payload())
 	})
+}
+
+func (q *Queue) inlineCounter(typeName string) *atomic.Int64 {
+	q.inlineMu.Lock()
+	defer q.inlineMu.Unlock()
+	c, ok := q.inlineActive[typeName]
+	if !ok {
+		c = &atomic.Int64{}
+		q.inlineActive[typeName] = c
+	}
+	return c
+}
+
+// Stats 返回各队列的实时深度；真实模式查询 asynq（Redis），mock 模式返回内联在途数（Pending 恒为 0）。
+func (q *Queue) Stats(ctx context.Context) ([]Stat, error) {
+	types := []string{TypeAnalyze, TypeRender}
+	out := make([]Stat, 0, len(types))
+	if q.mock {
+		for _, t := range types {
+			out = append(out, Stat{Type: t, Active: int(q.inlineCounter(t).Load())})
+		}
+		return out, nil
+	}
+	insp := asynq.NewInspector(q.redisOpt)
+	defer func() { _ = insp.Close() }()
+	for _, t := range types {
+		info, err := insp.GetQueueInfo(t)
+		if err != nil {
+			return nil, fmt.Errorf("inspect queue %s: %w", t, err)
+		}
+		out = append(out, Stat{Type: t, Pending: info.Pending, Active: info.Active, Scheduled: info.Scheduled, Retry: info.Retry})
+	}
+	return out, nil
 }
 
 // Enqueue 入队：mock 模式直接 goroutine 内联执行。
@@ -70,9 +125,14 @@ func (q *Queue) Enqueue(ctx context.Context, typeName string, payload any) (stri
 	if q.mock {
 		taskID := fmt.Sprintf("inline-%s-%d", typeName, atomic.AddInt64(&q.nextID, 1))
 		if h, ok := q.handlers[typeName]; ok {
+			metrics.Default().RecordEnqueue(typeName)
+			active := q.inlineCounter(typeName)
+			active.Add(1)
 			go func() {
+				defer active.Add(-1)
 				defer func() {
 					if r := recover(); r != nil {
+						metrics.Default().RecordProcessed(typeName, false)
 						slog.Error("inline task panic", "type", typeName, "panic", r)
 					}
 				}()
@@ -88,6 +148,7 @@ func (q *Queue) Enqueue(ctx context.Context, typeName string, payload any) (stri
 	if err != nil {
 		return "", fmt.Errorf("enqueue %s: %w", typeName, err)
 	}
+	metrics.Default().RecordEnqueue(typeName)
 	return info.ID, nil
 }
 

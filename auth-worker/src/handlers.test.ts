@@ -11,6 +11,9 @@ const GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 function baseConfig(overrides: Partial<AuthConfig> = {}): AuthConfig {
   return {
     googleClientId: GOOGLE_CLIENT_ID,
+    appleClientId: '',
+    wechatAppId: '',
+    wechatAppSecret: '',
     jwtSecret: JWT_SECRET,
     allowedOrigins: ['https://weaveclip.pages.dev', 'http://localhost:3000'],
     accessTtlSec: 3600,

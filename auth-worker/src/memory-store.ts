@@ -21,7 +21,12 @@ export function createMemoryStore(initial?: Partial<{ users: UserRecord[] }>): {
   state: MemoryStoreState;
 } {
   const state: MemoryStoreState = {
-    users: new Map((initial?.users ?? []).map((u) => [u.id, { ...u }])),
+    users: new Map(
+      (initial?.users ?? []).map((u) => [
+        u.id,
+        { appleSub: null, wechatOpenid: null, wechatUnionid: null, ...u },
+      ]),
+    ),
     refreshTokens: new Map(),
     otps: [],
     rateLimits: new Map(),
@@ -31,6 +36,14 @@ export function createMemoryStore(initial?: Partial<{ users: UserRecord[] }>): {
   const store: AuthStore = {
     async findUserByGoogleSub(sub) {
       for (const u of state.users.values()) if (u.googleSub === sub) return { ...u };
+      return null;
+    },
+    async findUserByAppleSub(sub) {
+      for (const u of state.users.values()) if (u.appleSub === sub) return { ...u };
+      return null;
+    },
+    async findUserByWechatOpenid(openid) {
+      for (const u of state.users.values()) if (u.wechatOpenid === openid) return { ...u };
       return null;
     },
     async findUserByEmail(email) {

@@ -26,10 +26,22 @@ export interface AuthSession {
   user: AuthUser;
 }
 
+export interface AuthProviderFlags {
+  google: boolean;
+  apple: boolean;
+  wechat: boolean;
+  emailOtp: boolean;
+  demo: boolean;
+}
+
 export interface AuthPublicConfig {
   googleClientId: string;
   turnstileSiteKey: string;
   emailOtpEnabled: boolean;
+  /** Apple Service ID / 微信 AppID（未配置时为空串），以及各登录方式的开关 */
+  appleClientId?: string;
+  wechatAppId?: string;
+  providers?: AuthProviderFlags;
 }
 
 export const TOKEN_KEY = 'weaveclip-token';
@@ -123,21 +135,40 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 let configPromise: Promise<AuthPublicConfig> | null = null;
 
 /** GET /v1/auth/config：拿到 Google Client ID / Turnstile Site Key 等公开配置。 */
+export function normalizeAuthConfig(cfg: Partial<AuthPublicConfig>): AuthPublicConfig {
+  const googleClientId = (cfg.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+  const appleClientId = (cfg.appleClientId || import.meta.env.VITE_APPLE_CLIENT_ID || '').trim();
+  const wechatAppId = (cfg.wechatAppId || import.meta.env.VITE_WECHAT_APP_ID || '').trim();
+  const emailOtpEnabled = Boolean(cfg.emailOtpEnabled);
+  return {
+    googleClientId,
+    appleClientId,
+    wechatAppId,
+    turnstileSiteKey: (cfg.turnstileSiteKey || import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim(),
+    emailOtpEnabled,
+    // 服务端未下发 providers 时按凭据是否齐全推断（旧版 Worker 兼容）
+    providers: {
+      google: cfg.providers?.google ?? Boolean(googleClientId),
+      apple: cfg.providers?.apple ?? Boolean(appleClientId),
+      wechat: cfg.providers?.wechat ?? Boolean(wechatAppId),
+      emailOtp: cfg.providers?.emailOtp ?? emailOtpEnabled,
+      demo: cfg.providers?.demo ?? true,
+    },
+  };
+}
+
+/** 供单元测试重置配置缓存。 */
+export function resetAuthConfigCache(): void {
+  configPromise = null;
+}
+
 export function fetchAuthConfig(): Promise<AuthPublicConfig> {
   if (!configPromise) {
     configPromise = request<AuthPublicConfig>('/v1/auth/config')
-      .then((cfg) => ({
-        googleClientId: cfg.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
-        turnstileSiteKey: cfg.turnstileSiteKey || import.meta.env.VITE_TURNSTILE_SITE_KEY || '',
-        emailOtpEnabled: Boolean(cfg.emailOtpEnabled),
-      }))
+      .then((cfg) => normalizeAuthConfig(cfg))
       .catch(() => {
         configPromise = null;
-        return {
-          googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
-          turnstileSiteKey: import.meta.env.VITE_TURNSTILE_SITE_KEY || '',
-          emailOtpEnabled: false,
-        };
+        return normalizeAuthConfig({});
       });
   }
   return configPromise;
@@ -147,6 +178,22 @@ export function loginWithGoogleRemote(credential: string, turnstileToken?: strin
   return request<AuthSession>('/v1/auth/google', {
     method: 'POST',
     body: JSON.stringify({ credential, turnstileToken }),
+  });
+}
+
+/** Apple 登录：把前端 Sign in with Apple 返回的 id_token（及首次授权的姓名）交给认证微服务校验。 */
+export function loginWithAppleRemote(idToken: string, name?: string, turnstileToken?: string): Promise<AuthSession> {
+  return request<AuthSession>('/v1/auth/apple', {
+    method: 'POST',
+    body: JSON.stringify({ idToken, name: name || undefined, turnstileToken }),
+  });
+}
+
+/** 微信扫码登录：把微信回调带回的一次性 code 交给认证微服务换取身份。 */
+export function loginWithWechatRemote(code: string, turnstileToken?: string): Promise<AuthSession> {
+  return request<AuthSession>('/v1/auth/wechat', {
+    method: 'POST',
+    body: JSON.stringify({ code, turnstileToken }),
   });
 }
 

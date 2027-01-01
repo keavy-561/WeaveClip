@@ -101,16 +101,24 @@ flowchart LR
     Worker -->|"WebSocket 进度 /ws"| Web
 ```
 
+### 💳 云端模板、支付与可观测性
+
+| 部分 | 实现 |
+| --- | --- |
+| **云端模板** | `templates` 表（迁移 005）+ GORM / Mock 仓库；启动时幂等写入 6 套内置模板（美食卡点 / 赛博城市夜景 / 数码开箱 / 旅行电影感 / 知识口播 / 萌宠日常），支持用户自建与删除（内置和他人模板不可删）。`GET/POST/DELETE /api/templates`；首页模板卡片在真实模式下拉取云端模板并把 `prompt` 预填到 `/create`，离线回退本地目录 |
+| **支付后端（Stripe Checkout）** | `orders` 表 + `users.plan/plan_expires_at`（迁移 006）；`GET /api/billing/plans`（免费 / Pro 月付 ¥29 / Pro 年付 ¥199）、`POST /api/billing/checkout`（服务端创建 Stripe Checkout Session，`price_data` 无需预建 Price）、`POST /api/billing/webhook`（`Stripe-Signature` HMAC-SHA256 验签 + ±5 分钟容忍窗，金额/币种核对，幂等履约，续费顺延）、`GET /api/billing/subscription` 与 `/orders`。未配置 `STRIPE_SECRET_KEY` 时下单返回 503 `BILLING_NOT_CONFIGURED` |
+| **可观测性** | `GET /api/metrics` 输出 Prometheus 文本：HTTP 请求计数与耗时（按路由模板）、队列入队/处理计数、队列 `pending/active/scheduled/retry` 深度、uptime 与 goroutines；`METRICS_TOKEN` 可开启 Bearer/`?token=` 保护；`docker-compose.yml` 内置 `asynqmon`（:8081）队列监控面板 |
+
 ### 🌐 官网、统一身份认证与网页演示版
 
 | 部分 | 实现 |
 | --- | --- |
 | **官网首页 `/`** | 参考 ai4picture.gemmae.dev 的深色沉浸 Hero + 白色内容区视觉：悬浮玻璃导航、蓝 `#155dfc` / 白色胶囊按钮、特性三列标签、浏览器框大图、六项能力卡片、三步工作流截图切换、模型 / 工具 / 基础设施 pill 矩阵、深色 CTA 与四栏页脚；中英双语一键切换；使用 BoardUI 原生 Button / ButtonLink 等组件（React Aria） |
-| **登录页 `/login`** | 浅色分栏设计（左侧品牌面板 + 右侧登录卡片）。**仅开放 Google 注册 / 登录与演示账号一键登录**：远程模式下用 Google Identity Services 官方按钮（`GET /v1/auth/config` 拉取 Client ID），演示账号一键签发 `role=demo` 会话；Apple / 邮箱验证码 / 微信入口保留但禁用并标注“即将开放”；接入 Cloudflare Turnstile 人机验证（失败自动重置） |
+| **登录页 `/login`** | 浅色分栏设计（左侧品牌面板 + 右侧登录卡片）。默认开放 Google 注册 / 登录与演示账号一键登录：远程模式下用 Google Identity Services 官方按钮（`GET /v1/auth/config` 拉取 Client ID），演示账号一键签发 `role=demo` 会话；接入 Cloudflare Turnstile 人机验证（失败自动重置）。**Apple 登录与微信扫码登录代码已就绪**：Worker 配置 `APPLE_CLIENT_ID` / `WECHAT_APP_ID` + `WECHAT_APP_SECRET` 后 `/v1/auth/config` 的 `providers` 自动置真，前端按开关启用（Apple 弹窗 SDK、微信扫码跳转 + `state` 校验回调），未配置时按钮保持禁用并标注“即将开放”；邮箱验证码入口仍禁用 |
 | **统一身份认证微服务 `auth-worker/`** | Cloudflare Worker + D1，零运行时依赖（Web Crypto 实现 JWT；生产推荐 `JWT_PRIVATE_KEY` 的 ES256 非对称签名，`GET /v1/auth/keys` 下发公钥，本地开发可回退 HS256）。Google ID Token 经 JWKS RS256 校验（`aud` / `iss` / `exp` / `nbf` / `email_verified`）；access 1h + refresh 30d（D1 落库、每次轮换、复用已撤销 token 吊销该用户全部会话）；Turnstile siteverify；Resend 6 位邮箱验证码（哈希含 pepper、10 分钟、5 次失败锁定、60s 冷却，默认关闭）；D1 原子计数 IP / 邮箱限流；CORS 白名单与 16KB 请求体限制。详见 [`auth-worker/README.md`](./auth-worker/README.md) |
 | **Go 后端验签桥接** | `AUTH_MODE=cloudflare` 时不再注册本地邮箱密码接口，`Auth()` / `WSQueryAuth()` 校验微服务 JWT（ES256 公钥 `CF_AUTH_PUBLIC_KEY_PEM` / JWKS `CF_AUTH_JWKS_URL`，桌面端禁止 HS256 回退；`iss=weaveclip-auth`、`aud=weaveclip`、必须含 `exp`），按 `cf_sub` 查找本地用户，不存在时按邮箱关联已有账号或新建（`role` 仅接受 `demo` / `user`），再映射为本地 `user_id`；`APP_ENV=prod` 强制要求 `AUTH_MODE=cloudflare`。本地开发保持 `AUTH_MODE=local` 兼容旧登录 |
 | **网页演示版 `VITE_WEB_DEMO=true`** | 官网登录后进入 `/app`：保留草稿箱、时间线编辑、预览、AI 对话演示与**轻量导出**（`utils/lightExport.ts`：Canvas 逐帧绘制 + MediaRecorder 录制 WebM，最长前 12 秒、带“WeaveClip 网页演示版”水印、不含音轨），顶部显示演示版提示条；真实素材上传、LLM / Whisper 与 FFmpeg 多封装渲染仍需 Go 后端 / 桌面端 |
-| **桌面端** | **Tauri 2 外壳已就位**（`desktop/`）：窗口加载 `http://127.0.0.1:<port>`，Go 后端以 sidecar 单机模式运行（SQLite + 本地磁盘 + 进程内队列），随包分发 FFmpeg；安装包需本地 `pnpm tauri build` 生成并上传到 GitHub Releases |
+| **桌面端** | **Tauri 2 外壳已就位**（`desktop/`）：窗口加载 `http://127.0.0.1:<port>`，Go 后端以 sidecar 单机模式运行（SQLite + 本地磁盘 + 进程内队列），随包分发 FFmpeg；`.github/workflows/desktop.yml` 在 macOS(Apple Silicon) / Windows(x64) / Linux(deb) 三平台自动构建安装包，`v*` 标签发布时自动附加到 GitHub Release；配置 Apple / Windows 证书 Secrets 后自动签名与公证（未配置则产出未签名包） |
 
 部署密钥与步骤见 [`auth-worker/README.md`](./auth-worker/README.md)，需要准备的配置：
 
@@ -121,6 +129,11 @@ flowchart LR
 | `VITE_WEB_DEMO` | `web/.env.local` | `true` 开启网页演示版（强制演示数据 + 轻量 WebM 导出） |
 | `JWT_PRIVATE_KEY` | Worker secret | **推荐**：`node scripts/gen-keys.mjs` 生成的 ES256 私钥；公钥配到 Go / 桌面端 `CF_AUTH_PUBLIC_KEY_PEM` |
 | `JWT_SECRET` | Worker secret + Go 环境变量 | 仅 HS256 回退模式：两端一致，≥ 32 位随机串 |
+| `APPLE_CLIENT_ID` | Worker `[vars]` + 前端构建变量可选 | Apple Sign in with Apple 的 Service ID（Web）；配置后 `/v1/auth/config` 的 `providers.apple=true`，登录页启用 Apple 按钮 |
+| `WECHAT_APP_ID` / `WECHAT_APP_SECRET` | Worker `[vars]` / secret | 微信开放平台网站应用（扫码登录）；配置后 `providers.wechat=true`，回调域名为官网域名 |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Go Server 环境变量 | 支付下单与 Webhook 验签；未配置时下单返回 503，Webhook 返回 503 |
+| `STRIPE_API_BASE` / `BILLING_SUCCESS_URL` / `BILLING_CANCEL_URL` | Go Server 环境变量 | 可选。Stripe API 基地址（默认 `https://api.stripe.com`，可指向代理/沙箱）与支付完成/取消跳转地址（默认 `http://localhost:5173/app?billing=success|cancel`） |
+| `METRICS_TOKEN` | Go Server 环境变量 | 可选。设置后访问 `/api/metrics` 需 `Authorization: Bearer <token>` 或 `?token=<token>` |
 | `GOOGLE_CLIENT_ID` | Worker `[vars]` | Google OAuth Web Client ID（官网域名、`localhost:3000/4173` 加入 Authorized JavaScript origins） |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | Worker `[vars]` / secret | Cloudflare Turnstile 人机验证 |
 | `RESEND_API_KEY` / `RESEND_FROM` | Worker secrets | 邮箱验证码（`ENABLE_EMAIL_OTP=true` 后开放） |
@@ -301,9 +314,9 @@ pnpm build
 pnpm run check:i18n
 ```
 
-当前前端测试状态：**13 个测试文件、81 个用例全部通过**，构建与 `tsc -b` 严格类型检查、`check:i18n` 均通过。
+当前前端测试状态：**16 个测试文件、97 个用例**（模板服务、认证 provider 开关等新增用例由 CI 全量校验），构建与 `tsc -b` 严格类型检查、`check:i18n` 均在 CI 中执行。
 
-认证微服务（`auth-worker/`）使用 Node 原生 strip-types 测试，共 15 个用例：
+认证微服务（`auth-worker/`）使用 Node 原生 strip-types 测试，共 25 个用例（含 Apple / 微信登录），由 `ci.yml` 的 `auth-worker` job 执行：
 
 ```bash
 cd auth-worker
@@ -335,10 +348,13 @@ WEAVECLIP_FFMPEG_E2E=1 go test -v ./internal/render/...
 - [x] **Cloudflare Worker + D1 统一身份认证微服务**（Google JWKS 验签、Turnstile、Resend 邮箱验证码、D1 限流、refresh 轮换）与 Go 后端 `AUTH_MODE=cloudflare` 验签桥接
 - [x] **网页演示版**（`VITE_WEB_DEMO`：基础演示功能 + Canvas 轻量 WebM 导出，≤12s 带水印）
 - [x] 桌面端：Tauri 2 外壳 + Go sidecar + FFmpeg 随包（`desktop/`）
-- [ ] 桌面安装包 CI 自动构建与代码签名（当前 GitHub App 令牌无 `workflow` 权限，需本地或自建 runner 构建）
-- [ ] 开放邮箱验证码 / Apple / 微信登录（接口已就绪，待配置密钥与前端启用）
+- [x] 桌面安装包 CI 自动构建（`desktop.yml`：macOS / Windows / Linux 三平台，签名与公证由可选 Secrets 驱动，`v*` 标签自动发布 Release）
+- [x] Apple / 微信登录接口与前端接线（配置 Worker 密钥后启用；邮箱验证码接口 `ENABLE_EMAIL_OTP=true` 可启用，前端入口保留禁用）
+- [x] 云端模板 API（`/api/templates` + 首页接入）与支付后端（Stripe Checkout 下单 / Webhook 履约 / 订阅与订单查询）
+- [x] 可观测性：`/api/metrics`（Prometheus 文本）+ 队列深度统计 + `asynqmon` 面板 + 120 片段编译基准 / 100 图片段 e2e 压测
 - [x] 自动响度均衡（LUFS）、多机位对齐与智能踩点混剪（渲染默认 -14 LUFS `loudnorm`；分析写入 beats / multicam 偏移；生成时按节奏点吸附切点）
-- [ ] 自定义滤镜/转场插件与云端模板协作
+- [ ] 自定义滤镜 / 转场插件与模板社区协作（模板分享、排行榜）
+- [ ] 定价页前端 UI（支付后端已就绪，UI 2.0 暂未提供套餐购买入口）
 
 ### 🤝 贡献与协议
 

@@ -44,3 +44,5 @@ export const loadGoogleIdentityScript = () =>
 
 export const loadTurnstileScript = () =>
   loadExternalScript('cf-turnstile-script', 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
+export const loadAppleSignInScript = () =>
+  loadExternalScript('apple-signin-script', 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js');

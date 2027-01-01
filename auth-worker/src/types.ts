@@ -8,14 +8,19 @@
 
 export type UserRole = 'user' | 'demo';
 
+export type AuthProvider = 'google' | 'demo' | 'email' | 'apple' | 'wechat';
+
 export interface UserRecord {
   id: string;
   email: string;
   name: string;
   avatar: string | null;
   role: UserRole;
-  provider: 'google' | 'demo' | 'email';
+  provider: AuthProvider;
   googleSub: string | null;
+  appleSub: string | null;
+  wechatOpenid: string | null;
+  wechatUnionid: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -47,6 +52,8 @@ export interface RateLimitResult {
 
 export interface AuthStore {
   findUserByGoogleSub(sub: string): Promise<UserRecord | null>;
+  findUserByAppleSub(sub: string): Promise<UserRecord | null>;
+  findUserByWechatOpenid(openid: string): Promise<UserRecord | null>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
   insertUser(user: UserRecord): Promise<void>;
@@ -69,6 +76,12 @@ export interface Env {
   DB: D1DatabaseLike;
   /** Google OAuth Web Client ID，同时用于校验 ID Token 的 aud。 */
   GOOGLE_CLIENT_ID?: string;
+  /** Apple Service ID（Web 端 Sign in with Apple 的 client_id），同时用于校验 id_token 的 aud。 */
+  APPLE_CLIENT_ID?: string;
+  /** 微信开放平台网站应用 AppID（公开值，通过 /v1/auth/config 下发）。 */
+  WECHAT_APP_ID?: string;
+  /** 微信开放平台网站应用 AppSecret（secret，仅服务端换码使用）。 */
+  WECHAT_APP_SECRET?: string;
   /** HS256 签名密钥；Go 后端需配置同一个值以校验本服务签发的 JWT。 */
   JWT_SECRET?: string;
   /** PKCS#8 PEM（EC P-256）；配置后使用 ES256。 */
@@ -96,6 +109,9 @@ export interface Env {
 
 export interface AuthConfig {
   googleClientId: string;
+  appleClientId: string;
+  wechatAppId: string;
+  wechatAppSecret: string;
   jwtSecret: string;
   /** PKCS#8 PEM（EC P-256）。配置后使用 ES256 签名并通过 /v1/auth/keys 下发公钥。 */
   jwtPrivateKeyPem?: string;

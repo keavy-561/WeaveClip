@@ -24,6 +24,7 @@ import (
 	"github.com/weaveclip/server/internal/harness"
 	"github.com/weaveclip/server/internal/jobs"
 	"github.com/weaveclip/server/internal/media"
+	"github.com/weaveclip/server/internal/metrics"
 	"github.com/weaveclip/server/internal/middleware"
 	"github.com/weaveclip/server/internal/queue"
 	"github.com/weaveclip/server/internal/repository"
@@ -92,6 +93,7 @@ func main() {
 	// HTTP 服务
 	r := gin.New()
 	r.Use(gin.Recovery(), middleware.Recover(), middleware.RequestID(), middleware.Logger(),
+		middleware.Metrics(),
 		middleware.CORS(cfg.CORS.AllowedOrigins), middleware.Security(),
 		// 限流（每 IP 令牌桶）与请求体上限：JSON 接口 10MB；大文件直传与 WS 豁免（工单 WO11-04）
 		middleware.BodyLimit(10<<20), middleware.RateLimit(20, 40),
@@ -118,6 +120,22 @@ func main() {
 	}
 	authService := service.NewAuthService(userRepo)
 	authHandler := handler.NewAuthHandler(authService)
+
+	// 支付（Billing）：Stripe Checkout 下单 + Webhook 验签履约；未配置密钥时仅可查套餐/订单，下单返回 503
+	var orderRepo repository.OrderRepository
+	if db != nil {
+		orderRepo = repository.NewGormOrderRepo(db)
+	} else {
+		orderRepo = repository.NewMockOrderRepo()
+	}
+	billingService := service.NewBillingService(orderRepo, userRepo, service.BillingConfig{
+		StripeSecretKey:     cfg.Billing.StripeSecretKey,
+		StripeWebhookSecret: cfg.Billing.StripeWebhookSecret,
+		StripeAPIBase:       cfg.Billing.StripeAPIBase,
+		SuccessURL:          cfg.Billing.SuccessURL,
+		CancelURL:           cfg.Billing.CancelURL,
+	})
+	billingHandler := handler.NewBillingHandler(billingService)
 
 	// 统一身份认证（Cloudflare Worker + D1）：AUTH_MODE=cloudflare 时 Go 只验签微服务签发的 JWT
 	// 并把 cf_sub 桥接为本地 users.id；local 模式保留 /api/auth/register|login 供本地开发与单测使用。
@@ -235,6 +253,20 @@ func main() {
 	chatHandler := handler.NewChatHandler(chatService)
 	aiSettingsHandler := handler.NewAISettingsHandler(aiSettings)
 
+	// 云端模板（内置模板 + 用户自建模板）：启动时幂等写入内置目录
+	var templateRepo repository.TemplateRepository
+	if db != nil {
+		templateRepo = repository.NewGormTemplateRepo(db)
+	} else {
+		templateRepo = repository.NewMockTemplateRepo()
+	}
+	templateService := service.NewTemplateService(templateRepo)
+	if err := templateService.SeedBuiltin(); err != nil {
+		slog.Error("failed to seed builtin templates", "error", err)
+		os.Exit(1)
+	}
+	templateHandler := handler.NewTemplateHandler(templateService)
+
 	// 异步任务队列（B14/B15）：mock 模式内联执行，真实模式仅入队由 worker 消费
 	var taskQueue *queue.Queue
 	if database.IsMockMode() {
@@ -313,10 +345,14 @@ func main() {
 	renderHandler := handler.NewRenderHandler(renderService, store)
 	wsHandler := handler.NewWSHandler(hub, renderRepo, projectService)
 
+	// 可观测性：Prometheus 文本指标（HTTP 计数/耗时、队列入队/处理计数、队列实时深度）
+	metricsHandler := handler.NewMetricsHandler(metrics.Default(), os.Getenv("METRICS_TOKEN"), taskQueue)
+
 	// 路由注册
 	api := r.Group("/api")
 	{
 		api.GET("/health", healthHandler.Check)
+		api.GET("/metrics", metricsHandler.Metrics)
 
 		// 本地磁盘存储的回环直传端点（仅 mock 存储模式注册）
 		if mockStorageRoot != "" {
@@ -333,6 +369,16 @@ func main() {
 				auth.POST("/login", authHandler.Login)
 			}
 			auth.GET("/me", middleware.Auth(), authHandler.Me)
+		}
+
+		// 支付：套餐目录与 Webhook 公开（Webhook 用 Stripe-Signature 验签，不走 JWT）
+		api.GET("/billing/plans", billingHandler.Plans)
+		api.POST("/billing/webhook", billingHandler.Webhook)
+		billing := api.Group("/billing", middleware.Auth())
+		{
+			billing.GET("/subscription", billingHandler.Subscription)
+			billing.GET("/orders", billingHandler.Orders)
+			billing.POST("/checkout", billingHandler.Checkout)
 		}
 
 		projects := api.Group("/projects")
@@ -364,6 +410,12 @@ func main() {
 			projects.POST("/:id/analyze", analyzeHandler.Start)
 			projects.GET("/:id/analysis", analyzeHandler.Status)
 			projects.POST("/:id/render", renderHandler.Start)
+		}
+		templates := api.Group("/templates", middleware.Auth())
+		{
+			templates.GET("", templateHandler.List)
+			templates.POST("", templateHandler.Create)
+			templates.DELETE("/:id", templateHandler.Delete)
 		}
 		api.GET("/assets/:id", middleware.Auth(), assetHandler.Get)
 		api.GET("/assets/:id/stream", middleware.Auth(), assetHandler.Stream)

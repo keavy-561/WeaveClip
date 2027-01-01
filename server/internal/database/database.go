@@ -191,6 +191,7 @@ func connectSQLite(cfg *config.Config) (*gorm.DB, error) {
 var SQLiteModels = []any{
 	&model.User{}, &model.Project{}, &model.Asset{}, &model.Timeline{},
 	&model.Edit{}, &model.Generation{}, &model.Render{}, &model.TaskResult{}, &model.AISetting{},
+	&model.Template{}, &model.Order{},
 }
 
 func autoMigrateSQLite(db *gorm.DB) error {

@@ -666,7 +666,17 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | WO12-03 | 动画半成品：`上浮` / `渐显放大` 被当成普通淡入淡出；字幕 `style.animation` 后端不读 | 上浮 = overlay y 位移表达式（入场从下方滑入 / 出场上滑）+ alpha 渐显；渐显放大 = `scale eval=frame` 逐帧 88%→100%（出场 100%→110%）；ASS 字幕支持 `fadeIn`（`\fad`）、`pop`（缩放回弹）、`typewriter`（逐字前缀事件） |
 | WO12-04 | 保存丢 `effectType`，且无渲染 | DSL 片段新增 `effectType`；后端映射 FFmpeg：`vivid`=`eq=saturation=1.4`、`mono`=`hue=s=0`、`vintage`=棕褐 `colorchannelmixer`+对比度 0.95；前端素材库「特效」面板新增 鲜艳/黑白/怀旧 选择、预览 CSS filter 同步、适配器往返保留；品牌色 localStorage 持久化；`api.md` 过期"待实现"表述与 BYOK/渲染要素说明同步 |
 
-**申报（仍未做，非纯代码可完成）**：云端模板 API（当前模板为前端静态数据）、桌面安装包 CI 构建与签名（缺 Apple 开发者证书与 workflow 权限）、支付后端（UI 2.0 定价页已撤）、Apple/微信登录开放（接口就绪，按产品要求保持禁用）、Asynq 队列监控 UI / metrics / 100+ 片段压测。
+## 18. 第十二轮（WO13，2027-01-01）：剩余后端/工程能力全量补齐
+
+| 编号 | 缺口 | 实现 |
+|---|---|---|
+| WO13-01 | 云端模板 API：模板是前端静态 `MOCK_TEMPLATES`，无后端 | 新增 `templates` 表（迁移 005）+ GORM/Mock `TemplateRepository` + `TemplateService`（6 套内置模板启动幂等 seed；自建模板校验标题/描述/比例/时长/封面协议；内置与他人模板禁删且不可探测）+ `GET/POST/DELETE /api/templates`；前端 `templateService` 接入首页（真实模式拉取云模板、离线回退本地目录、卡片把 `prompt` 预填到 `/create`）；service/handler/前端映射单测 |
+| WO13-02 | 支付后端缺失（UI 2.0 无定价页） | 新增 `orders` 表与 `users.plan/plan_expires_at`（迁移 006）+ `OrderRepository` + `BillingService`：套餐目录 `GET /api/billing/plans`（免费 / Pro 月付 ¥29 / Pro 年付 ¥199）、`POST /api/billing/checkout` 落库订单并调用 Stripe Checkout Sessions（`price_data`，不依赖预建 Price；未配 `STRIPE_SECRET_KEY` 返回 503 `BILLING_NOT_CONFIGURED`；Stripe 失败订单置 failed）、`POST /api/billing/webhook` 按 Stripe 规范验签（HMAC-SHA256 + ±5 分钟容忍窗）并幂等履约（金额/币种核对、续费从现有到期时间顺延、重复投递不重复延长、expired/async_failed 不覆盖已支付订单）、`GET /api/billing/subscription|orders`；httptest 假 Stripe 覆盖下单/失败/验签/幂等/续费/终态 |
+| WO13-03 | Apple / 微信登录未实现（按钮禁用） | auth-worker 新增 `apple.ts`（Apple JWKS + RS256，校验 iss/aud/exp/nbf）、`wechat.ts`（code→access_token→userinfo，userinfo 失败降级仍可凭 openid 登录）、`POST /v1/auth/apple|wechat`、`/v1/auth/config` 下发 `providers` 与 `appleClientId`/`wechatAppId`；D1 迁移 0002 重建 users 表扩展 provider 枚举与 `apple_sub/wechat_openid/wechat_unionid`（先备份 refresh_tokens 防级联删除后恢复）；前端登录页按 `providers` 开关启用 Apple SDK 弹窗登录与微信扫码跳转/state 校验回调，未配置时按钮保持禁用并显示「即将开放」；未配置分别返回 503 `apple_not_configured` / `wechat_not_configured`；Node 原生测试覆盖验签、建号幂等、错误分支、配置开关 |
+| WO13-04 | 可观测性：无 metrics、队列无监控、无 100+ 片段压测 | 新增 `internal/metrics` 轻量注册表（无第三方依赖）与 `GET /api/metrics`（Prometheus 文本：HTTP 计数/耗时、队列入队/处理计数、队列深度 gauge、uptime/goroutines；`METRICS_TOKEN` 可选 Bearer/`?token=` 校验）；`Queue.Stats`（真实模式 asynq Inspector，mock/单机模式内联在途数）；docker-compose 增加 `asynqmon`（:8081）队列监控 UI；压测：120 主轨片段 + 6 画中画 + 20 字幕编译用例与基准（~0.55ms/op、127 输入、4.6k allocs），100 图片段真实 ffmpeg 端到端出片（10s，~0.7s） |
+| WO13-05 | 桌面安装包无 CI 构建 | 新增 `.github/workflows/desktop.yml`：macOS(Apple Silicon)/Windows(x64)/Linux(deb) 三平台构建 Go sidecar + 内置 FFmpeg（Linux/Windows 用 BtbN 静态构建，macOS 用 Homebrew）+ `pnpm tauri build`，产物上传 artifact，`v*` 标签自动附加 GitHub Release；签名/公证由可选 Secrets 驱动（Apple p12 / App Store Connect；Windows pfx 导入证书存储 + thumbprint overlay），未配置时产出未签名（macOS ad-hoc）包；桌面端补 `package.json`（`@tauri-apps/cli` 2.13 + 锁文件）；修正 `frontendDist` 为 `../../web/dist`（相对 tauri.conf.json）；`ci.yml` 增加 `auth-worker` 测试 job |
+
+**仍依赖外部凭据/人工操作的事项**：配置 `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` 后支付才可下单（否则 503）；配置 `APPLE_CLIENT_ID`、`WECHAT_APP_ID` + `WECHAT_APP_SECRET` 后 Apple / 微信登录开放（默认未配置保持禁用，符合「仅开放 Google、其他按钮保留不开放」的产品约束）；桌面签名需提供 Apple / Windows 证书 Secrets 并在真实 runner 验证；Stripe、Apple、微信开放平台的账号级端到端联调需人工执行；本机未跑完整前端 vitest（环境慢），由 CI 裁决。
 
 ---
 
@@ -694,3 +704,4 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | 2026-09-20 | v2.6 | WO8-14~20 健壮性 P2 全部修复：上传孤儿清理+confirm 幂等+PUT 15min、WS 心跳/写超时/终态阻塞投递、mock-storage 流式写盘、LLM 截断检测+16k tokens、analyze/render panic 终态回写、错误映射 errors.Is 化（404/500/409）、渲染 URL 现签、SRT/ffprobe/fetch/http.Get/migrate 边界修正。账本功能+健壮性工单全部关闭。 |
 | 2026-09-19 | v1.4 | 第二轮实施完成 10/12：前端五件套+转录/版本历史 UI+GORM 集成测试+Vision+安全 job+关键测试推送，CI 全绿；遗留 WO2-10 部分（ExportDialog/Generate 测试）与 WO2-11（性能/响应式）。 |
 | 2027-01-01 | v2.7 | 第十一轮（WO12，§17）：后端核查 4 个实质缺口全部修复——BYOK 扩展到 `/generate`、`/ai/outline`、Whisper（生成 + `/analyze`）；主轨不透明度/抠像进入 FFmpeg 成片；上浮/渐显放大动画与字幕 fadeIn/pop/typewriter 真实渲染；`effectType` 特效（vivid/mono/vintage）前后端打通并接 UI 与预览；品牌色持久化；README/api.md 同步。 |
+| 2027-01-01 | v2.8 | 第十二轮（WO13，§18）：剩余能力全量补齐——云端模板 API（templates 表/迁移 005 + GORM/Mock 仓库 + 服务 + 3 端点 + 前端首页接入）；支付后端（orders 表/users.plan/迁移 006 + Stripe Checkout 下单 + Webhook 验签幂等履约 + 套餐/订阅/订单查询）；Apple/微信登录（auth-worker apple.ts/wechat.ts + D1 迁移 0002 + providers 开关下发 + 前端登录页启用/回调）；可观测性（/api/metrics Prometheus 文本、队列 Stats、asynqmon 监控 UI、120 片段编译基准与 100 图片段 e2e）；桌面 CI（desktop.yml 三平台构建/可选签名/Release 附件 + desktop/package.json + frontendDist 修正 + ci auth-worker job）。外部凭据与账号级联调仍待人工。 |

@@ -1,6 +1,7 @@
 /** D1 持久化实现（生产环境）。SQL 表结构见 migrations/0001_init.sql。 */
 
 import type {
+  AuthProvider,
   AuthStore,
   D1DatabaseLike,
   D1PreparedStatementLike,
@@ -19,6 +20,9 @@ interface UserRow {
   role: string;
   provider: string;
   google_sub: string | null;
+  apple_sub: string | null;
+  wechat_openid: string | null;
+  wechat_unionid: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -42,6 +46,12 @@ interface OtpRow {
   created_at: number;
 }
 
+const AUTH_PROVIDERS: readonly AuthProvider[] = ['google', 'demo', 'email', 'apple', 'wechat'];
+
+function mapProvider(value: string): AuthProvider {
+  return (AUTH_PROVIDERS as readonly string[]).includes(value) ? (value as AuthProvider) : 'email';
+}
+
 function mapUser(row: UserRow): UserRecord {
   return {
     id: row.id,
@@ -49,8 +59,11 @@ function mapUser(row: UserRow): UserRecord {
     name: row.name || '',
     avatar: row.avatar ?? null,
     role: (row.role === 'demo' ? 'demo' : 'user') as UserRole,
-    provider: row.provider === 'google' || row.provider === 'demo' ? row.provider : 'email',
+    provider: mapProvider(row.provider),
     googleSub: row.google_sub ?? null,
+    appleSub: row.apple_sub ?? null,
+    wechatOpenid: row.wechat_openid ?? null,
+    wechatUnionid: row.wechat_unionid ?? null,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -67,6 +80,14 @@ export function createD1Store(db: D1DatabaseLike): AuthStore {
       const row = await first<UserRow>('SELECT * FROM users WHERE google_sub = ?', sub);
       return row ? mapUser(row) : null;
     },
+    async findUserByAppleSub(sub) {
+      const row = await first<UserRow>('SELECT * FROM users WHERE apple_sub = ?', sub);
+      return row ? mapUser(row) : null;
+    },
+    async findUserByWechatOpenid(openid) {
+      const row = await first<UserRow>('SELECT * FROM users WHERE wechat_openid = ?', openid);
+      return row ? mapUser(row) : null;
+    },
     async findUserByEmail(email) {
       const row = await first<UserRow>('SELECT * FROM users WHERE email = ?', email);
       return row ? mapUser(row) : null;
@@ -78,8 +99,8 @@ export function createD1Store(db: D1DatabaseLike): AuthStore {
     async insertUser(user) {
       await db
         .prepare(
-          `INSERT INTO users (id, email, name, avatar, role, provider, google_sub, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO users (id, email, name, avatar, role, provider, google_sub, apple_sub, wechat_openid, wechat_unionid, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           user.id,
@@ -89,6 +110,9 @@ export function createD1Store(db: D1DatabaseLike): AuthStore {
           user.role,
           user.provider,
           user.googleSub,
+          user.appleSub,
+          user.wechatOpenid,
+          user.wechatUnionid,
           user.createdAt,
           user.updatedAt,
         )
@@ -97,7 +121,8 @@ export function createD1Store(db: D1DatabaseLike): AuthStore {
     async updateUser(user) {
       await db
         .prepare(
-          `UPDATE users SET email = ?, name = ?, avatar = ?, role = ?, provider = ?, google_sub = ?, updated_at = ?
+          `UPDATE users SET email = ?, name = ?, avatar = ?, role = ?, provider = ?, google_sub = ?,
+             apple_sub = ?, wechat_openid = ?, wechat_unionid = ?, updated_at = ?
            WHERE id = ?`,
         )
         .bind(
@@ -107,6 +132,9 @@ export function createD1Store(db: D1DatabaseLike): AuthStore {
           user.role,
           user.provider,
           user.googleSub,
+          user.appleSub,
+          user.wechatOpenid,
+          user.wechatUnionid,
           user.updatedAt,
           user.id,
         )

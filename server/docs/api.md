@@ -597,6 +597,104 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 
 - 断线重连后可轮询 `GET /api/renders/:id` 兜底。
 
+## 云端模板
+
+模板分内置模板（服务启动时幂等写入 6 套）与用户自建模板；均为登录后端点。
+
+### `GET /api/templates`
+返回内置模板 + 当前用户自建模板（内置在前，按 `sortOrder` 排序）。
+
+响应 200：
+```json
+{
+  "templates": [
+    {
+      "id": 1,
+      "key": "food-beat",
+      "title": "爆款美食卡点模板",
+      "description": "食材特写 + 出餐瞬间踩鼓点，暖色调，字幕突出菜名与价格",
+      "prompt": "把素材剪成美食探店卡点混剪：……",
+      "category": "food",
+      "aspectRatio": "16:9",
+      "durationSec": 15,
+      "coverUrl": "/samples/food.jpg",
+      "usesCount": 124000,
+      "builtin": true,
+      "sortOrder": 1,
+      "createdAt": "2027-01-01T00:00:00Z",
+      "updatedAt": "2027-01-01T00:00:00Z"
+    }
+  ]
+}
+```
+
+### `POST /api/templates`
+创建用户自定义模板（`builtin=false`，归属当前用户）。
+
+请求体：`{ "title": "必填，≤120 字", "prompt": "必填，≤2000 字", "description"?: "≤500 字", "category"?: "≤32 字，默认 custom", "aspectRatio"?: "16:9|9:16|1:1，默认 16:9", "durationSec"?: 3~600，默认 15, "coverUrl"?: "以 / 或 http(s):// 开头，≤512 字" }`
+
+响应 201：`{ "template": { ... } }`；入参非法返回 400（`message` 包含具体原因）。
+
+### `DELETE /api/templates/:id`
+仅可删除本人创建的自定义模板，成功返回 204；内置模板、他人模板或不存在均返回 404。
+
+## 支付（Billing）
+
+套餐目录与下单基于 Stripe Checkout。未配置 `STRIPE_SECRET_KEY` 时套餐/订阅/订单查询仍可用，`POST /api/billing/checkout` 返回 503 `BILLING_NOT_CONFIGURED`。
+
+### `GET /api/billing/plans`（公开）
+响应 200：
+```json
+{
+  "plans": [
+    { "id": "free", "name": "免费版", "priceCents": 0, "currency": "cny", "interval": "", "features": ["1080P 导出"], "purchasable": false },
+    { "id": "pro-monthly", "name": "Pro 月付", "priceCents": 2900, "currency": "cny", "interval": "month", "features": ["4K 导出"], "purchasable": true },
+    { "id": "pro-yearly", "name": "Pro 年付", "priceCents": 19900, "currency": "cny", "interval": "year", "features": ["4K 导出"], "purchasable": true }
+  ],
+  "stripeConfigured": false
+}
+```
+
+### `POST /api/billing/checkout`（鉴权）
+请求体：`{ "planId": "pro-monthly" }`
+
+响应 201：
+```json
+{
+  "order": { "id": 1, "orderNo": "wc_xxxxxxxx", "planId": "pro-monthly", "amountCents": 2900, "currency": "cny", "status": "pending", "checkoutUrl": "https://checkout.stripe.com/c/pay/..." },
+  "checkoutUrl": "https://checkout.stripe.com/c/pay/..."
+}
+```
+- 未知/不可购买套餐 → 400；未配置 Stripe → 503 `BILLING_NOT_CONFIGURED`；Stripe 下单失败 → 502 `PAYMENT_PROVIDER_ERROR`（订单记录置为 `failed`）。
+
+### `POST /api/billing/webhook`（公开，Stripe 调用）
+- 必须携带 `Stripe-Signature: t=<unix>,v1=<hex>`：按 Stripe 规范校验 `HMAC-SHA256(secret, "<t>.<payload>")`，时间戳容忍窗口 ±5 分钟。未配置 `STRIPE_WEBHOOK_SECRET` → 503；缺失/不匹配/超窗 → 400 `INVALID_SIGNATURE`。
+- 处理事件：
+  - `checkout.session.completed`：仅当 `payment_status=paid` 时履约（延迟支付方式等 `async_payment_succeeded`）；
+  - `checkout.session.async_payment_succeeded`：履约；
+  - `checkout.session.async_payment_failed`：`pending` 订单置 `failed`；
+  - `checkout.session.expired`：`pending` 订单置 `canceled`（已支付订单不受影响）；
+  - 其他事件忽略并返回 200。
+- 履约规则：`amount_total` / `currency` 必须与订单一致，否则 400 `INVALID_EVENT` 且不履约；订单置 `paid` 并记录 `granted_until`；用户 `plan` 更新为该套餐并顺延到期时间（续费从现有到期时间叠加）；同一事件重复投递保持幂等（不重复延长）。找不到订单 → 400 `INVALID_EVENT`。
+- 成功响应：`{ "received": true }`。
+
+### `GET /api/billing/subscription`（鉴权）
+响应 200：`{ "plan": "free", "planExpiresAt": null }`；已过期的付费套餐对外按 `free` 返回。
+
+### `GET /api/billing/orders`（鉴权）
+响应 200：`{ "orders": [ ... ] }`（最新在前）。
+
+## 运维指标
+
+### `GET /api/metrics`
+Prometheus 文本格式（`Content-Type: text/plain; version=0.0.4`）。配置 `METRICS_TOKEN` 后需携带 `Authorization: Bearer <token>` 或 `?token=<token>`（否则 401）；未配置时公开。
+
+指标：
+- `weaveclip_http_requests_total{method,route,status}`、`weaveclip_http_request_duration_seconds_sum{method,route}`、`weaveclip_http_request_duration_seconds_count{method,route}`（`route` 为 gin 路由模板，未匹配记 `unmatched`）
+- `weaveclip_queue_enqueued_total{type}`、`weaveclip_queue_processed_total{type,result}`（`result=ok|failed`）
+- `weaveclip_queue_pending|active|scheduled|retry{type}`（真实模式来自 asynq Inspector，mock/单机模式 `active` 为内联在途任务数）
+- `weaveclip_process_uptime_seconds`、`weaveclip_goroutines`
+
 ## 常见错误码
 
 | code | http status | 说明 |
@@ -608,6 +706,10 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 | `NOT_FOUND` | 404 | 资源不存在 |
 | `CONFLICT` | 409 | 资源冲突（如乐观锁版本不一致） |
 | `INTERNAL_ERROR` | 500 | 服务器内部错误 |
+| `BILLING_NOT_CONFIGURED` | 503 | 支付 / Webhook 密钥未配置 |
+| `PAYMENT_PROVIDER_ERROR` | 502 | Stripe 下单失败 |
+| `INVALID_SIGNATURE` | 400 | Webhook `Stripe-Signature` 校验失败 |
+| `INVALID_EVENT` | 400 | Webhook 事件负载非法，或金额/币种/套餐与订单不匹配 |
 
 ## 前端联调开关
 
@@ -625,3 +727,4 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 | 2026-09-19 | v1.1 | 更新为目标契约：补齐 PATCH /projects/:id、素材 presign/confirm、timeline 版本化 GET/PUT、analyze/analysis、generate/generations（含 need_input 追问）、chat、render/renders 与 WebSocket 渲染进度端点契约；按 D1 注明单步素材注册为 mock/调试用途；按 D2 统一 WS 路径参数为 :renderId；路径参数统一为 :id；错误码表新增 422。 |
 | 2027-01-01 | v1.2 | 补记已实现端点：`GET/PUT /api/settings/ai`（BYOK，响应同时提供扁平字段与 `setting`）、`GET /api/assets/:id/stream`、`GET /api/projects/:id/timeline/versions`、`GET /api/renders/:id/download`、chat `dryRun`/`stream` SSE、generate 的 `aspectRatio`/`durationSec`/`autoCaption`/`autoMusic`。分析任务额外写入 `beats` 与 `multicam`；渲染默认启用 -14 LUFS 响度归一。 |
 | 2027-01-01 | v1.3 | BYOK 由仅对话扩展到 `/generate`、`/ai/outline` 与 Whisper 转写（生成 / `/analyze`）；DSL 片段新增 `effectType`（`vivid`/`mono`/`vintage`，渲染生效）；主轨 `params.opacity`、`params.cutout` 与 `animIn`/`animOut` 的 `rise`/`zoom` 进入 FFmpeg 成片；字幕 `style.animation` 支持 `fadeIn`/`pop`/`typewriter`。 |
+| 2027-01-01 | v1.4 | 新增云端模板端点（`GET/POST/DELETE /api/templates`）；新增支付端点（`GET /api/billing/plans`、`POST /api/billing/checkout`、`POST /api/billing/webhook`、`GET /api/billing/subscription|orders`）；新增 `GET /api/metrics` 运维指标与对应错误码。 |

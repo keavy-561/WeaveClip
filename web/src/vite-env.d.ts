@@ -10,6 +10,9 @@ interface ImportMetaEnv {
   /** 未拿到认证微服务 /v1/auth/config 时的兜底公开配置 */
   readonly VITE_GOOGLE_CLIENT_ID?: string;
   readonly VITE_TURNSTILE_SITE_KEY?: string;
+  /** 未拿到认证微服务 /v1/auth/config 时的兜底公开配置（Apple Service ID / 微信 AppID） */
+  readonly VITE_APPLE_CLIENT_ID?: string;
+  readonly VITE_WECHAT_APP_ID?: string;
 }
 
 interface ImportMeta {
@@ -45,6 +48,22 @@ interface Window {
         disableAutoSelect?(): void;
         cancel?(): void;
       };
+    };
+  };
+  AppleID?: {
+    auth: {
+      init(config: {
+        clientId: string;
+        scope?: string;
+        redirectURI: string;
+        state?: string;
+        nonce?: string;
+        usePopup?: boolean;
+      }): void;
+      signIn(): Promise<{
+        authorization?: { id_token?: string; code?: string; state?: string };
+        user?: { name?: { firstName?: string; lastName?: string }; email?: string };
+      }>;
     };
   };
   turnstile?: {
