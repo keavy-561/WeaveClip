@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -48,11 +49,12 @@ type BillingConfig struct {
 
 // BillingService 套餐目录、Stripe Checkout 下单、Webhook 验签与履约。
 type BillingService struct {
-	orders repository.OrderRepository
-	users  UserRepository
-	cfg    BillingConfig
-	client *http.Client
-	now    func() time.Time
+	orders    repository.OrderRepository
+	users     UserRepository
+	cfg       BillingConfig
+	client    *http.Client
+	now       func() time.Time
+	webhookMu sync.Mutex
 }
 
 // NewBillingService 创建支付服务；未显式配置的地址使用安全默认值。
@@ -330,6 +332,10 @@ func (s *BillingService) HandleWebhook(payload []byte, signatureHeader string) e
 	if s.cfg.StripeWebhookSecret == "" {
 		return ErrBillingNotConfigured
 	}
+	// 串行化履约：Stripe 可能并发重投同一事件，避免两次都读到 pending 造成重复顺延。
+	// 多实例部署时应改为数据库行锁 / 条件更新。
+	s.webhookMu.Lock()
+	defer s.webhookMu.Unlock()
 	if err := verifyStripeSignature(payload, signatureHeader, s.cfg.StripeWebhookSecret, s.now()); err != nil {
 		return err
 	}
@@ -406,7 +412,7 @@ func (s *BillingService) fulfillOrder(eventID, orderNo, sessionID string, amount
 	if err != nil {
 		return err
 	}
-	if amountTotal > 0 && amountTotal != order.AmountCents {
+	if amountTotal != order.AmountCents {
 		return fmt.Errorf("%w: amount mismatch (paid %d, expected %d)", ErrWebhookEvent, amountTotal, order.AmountCents)
 	}
 	if currency != "" && !strings.EqualFold(currency, order.Currency) {

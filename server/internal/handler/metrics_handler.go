@@ -28,9 +28,12 @@ func NewMetricsHandler(registry *metrics.Registry, token string, q *queue.Queue)
 // Metrics GET /api/metrics
 func (h *MetricsHandler) Metrics(c *gin.Context) {
 	if h.token != "" {
-		tok := strings.TrimSpace(strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer "))
-		if tok == "" || tok == c.GetHeader("Authorization") {
-			tok = c.Query("token")
+		var tok string
+		if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+			tok = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+		}
+		if tok == "" {
+			tok = strings.TrimSpace(c.Query("token"))
 		}
 		if subtle.ConstantTimeCompare([]byte(tok), []byte(h.token)) != 1 {
 			Unauthorized(c, "invalid metrics token")
