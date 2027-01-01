@@ -101,6 +101,9 @@ export function useAssetMediaUrl(asset: Asset | undefined): { url: string | null
     }
     setState({ url: asset.playbackUrl || null, failed: false });
     return () => { cancelled = true; };
+    // 依赖刻意取字段而非整个 asset 对象：store 每次更新都会换对象引用，
+    // 按 id/playbackUrl/storagePath 变化才重新拉流，避免重复请求。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asset?.id, asset?.playbackUrl, asset?.storagePath]);
 
   return state;

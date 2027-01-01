@@ -489,7 +489,7 @@ ExportDialog/Generate 组件测试）；6d32e8f 修复 WS 对不存在/越权渲
 | WO5-15 | 上传进行中 uploadingOverlay 整体替换 UploadStep：应保留文件列表/进度/取消重试 | P2 | ✅ WO9-02 |
 | WO5-16 | Describe 无 projectId（模板入口）时表单可点但生成仅 Toast 的交互矛盾；表单重置与 Ctrl+Enter 提交 | P2 | ✅ WO9-03 |
 | WO5-17 | VersionHistory 回滚成功后 invalidate 版本列表；SideSheet 宽度 min(380px, 90vw) | P2 | ✅ WO9-05 |
-| WO5-18 | 死代码处置：components/editor/Assets/AssetPanel、Assets/AssetCard、components/test/TestI18n、VideoPlayer 死 CSS——属文件删除，**待人类按删除保护流程执行** | P2 | 待人类 |
+| WO5-18 | 死代码处置：components/editor/Assets/AssetPanel、Assets/AssetCard、components/test/TestI18n、VideoPlayer 死 CSS | P2 | ✅ WO15-03（核实：文件已随 UI 2.0 重构删除，全仓无引用，关单） |
 | WO5-19 | Playhead 仅 mouseDown 拖拽无键盘微调、Ruler 无 role；Playhead 用类名字符串匹配定位 canvas 的脆弱耦合 | P2 | ✅ WO9-06 |
 | WO5-20 | 分析摘要数字仍取演示数据（真实模式受控完成也显示假统计）需标注或接真数据；上传失败文件无 error 态与重试 UI | P2 | ✅ WO9-09 + WO9-02 |
 
@@ -693,6 +693,16 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 
 新增测试：队列终态钩子（内联失败单次触发 / panic→SkipRetry+钩子 / 成功不触发 / 未注册钩子安全）、`GetProject` 错误映射（DB 故障上抛 / 缺失与他人项目 404）、pg 错误码优先级判定。
 
+## 20. 第十四轮（WO15，2027-01-02）：工程卫生收尾
+
+| 编号 | 事项 | 处置 |
+|---|---|---|
+| WO15-01（T01） | 前端 ESLint 空跑（ci 中 `eslint || echo skipping`，无配置无依赖） | 真实接入：eslint 9 扁平配置（@eslint/js + typescript-eslint recommended + react-hooks），新增 devDependencies 并同步 pnpm-lock；`pnpm run lint` 脚本；修复全部 7 处 error（未使用导入/变量、prefer-const、未使用 catch 参数），exhaustive-deps 暂为 warn 逐步治理，assetStreamCache 的字段级依赖数组注明设计意图后定向豁免；本机 `eslint src` 0 error 0 warning |
+| WO15-02（B21） | 构建产物 `server/server.exe`（20MB）入库 | `git rm --cached` 出库；.gitignore 补 `*.exe`、`server/bin/`；api.md 契约对齐已在 v1.1~v1.4 完成 |
+| WO15-03（WO5-18） | 死代码删除待人类 | 核实 AssetPanel / AssetCard / TestI18n / VideoPlayer 及其 CSS 已随 UI 2.0 重构从仓库删除，`grep` 全仓无引用，无需再删，关单 |
+
+**注**：ci.yml 的 lint job 由 `|| echo skipping` 改为强制 `pnpm run lint` 的改动与 desktop.yml 一并在工作流补丁中（令牌缺 workflow scope，待补权限后推送）。
+
 ---
 
 ## 变更记录
@@ -721,3 +731,4 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | 2027-01-01 | v2.7 | 第十一轮（WO12，§17）：后端核查 4 个实质缺口全部修复——BYOK 扩展到 `/generate`、`/ai/outline`、Whisper（生成 + `/analyze`）；主轨不透明度/抠像进入 FFmpeg 成片；上浮/渐显放大动画与字幕 fadeIn/pop/typewriter 真实渲染；`effectType` 特效（vivid/mono/vintage）前后端打通并接 UI 与预览；品牌色持久化；README/api.md 同步。 |
 | 2027-01-01 | v2.8 | 第十二轮（WO13，§18）：剩余能力全量补齐——云端模板 API（templates 表/迁移 005 + GORM/Mock 仓库 + 服务 + 3 端点 + 前端首页接入）；支付后端（orders 表/users.plan/迁移 006 + Stripe Checkout 下单 + Webhook 验签幂等履约 + 套餐/订阅/订单查询）；Apple/微信登录（auth-worker apple.ts/wechat.ts + D1 迁移 0002 + providers 开关下发 + 前端登录页启用/回调）；可观测性（/api/metrics Prometheus 文本、队列 Stats、asynqmon 监控 UI、120 片段编译基准与 100 图片段 e2e）；桌面 CI（desktop.yml 三平台构建/可选签名/Release 附件 + desktop/package.json + frontendDist 修正 + ci auth-worker job）。外部凭据与账号级联调仍待人工。 |
 | 2027-01-01 | v2.9 | 第十三轮（WO14，§19）：后端专项审查收口——Asynq 重试耗尽统一终态钩子（Queue.SetFailureHook + analyze/render 落 failed + 终态通知，mock 内联同路径）；panic 统一恢复并 SkipRetry；渲染 completed 幂等守卫；GetProject/AssetService 不再把 DB 故障伪装 404；asset_handler/gorm_user_repo 错误判断 errors.Is 化；唯一约束冲突按 pg 错误码 23505 精确判定。WO12 申报的后端遗留项全部关闭。 |
+| 2027-01-02 | v3.0 | 第十四轮（WO15，§20）：工程卫生收尾——T01 前端 ESLint 真实接入（eslint9 扁平配置+依赖+锁文件+lint 脚本，7 处违规修复，本机 0 error）；B21 server/server.exe 出库并补 .gitignore；WO5-18 核实死代码已随 UI 2.0 删除并关单。ci lint 强制化改动随工作流补丁待推送。至此账本全部工单关闭（外部凭据/权限类事项除外）。 |

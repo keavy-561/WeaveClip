@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { render } from '@/utils/test-utils';
 import { normalizeBackendOperations } from '@/utils/chatAdapter';
