@@ -47,6 +47,9 @@ func main() {
 		slog.Error("storage init failed", "error", err)
 		os.Exit(1)
 	}
+	if ls, ok := store.(*storage.LocalDiskStorage); ok {
+		ls.SetSignKey(cfg.JWT.Secret)
+	}
 	tools, toolsOK := media.LookupTools(cfg.FFmpeg.FFprobePath, cfg.FFmpeg.BinaryPath)
 	if !toolsOK {
 		slog.Warn("ffmpeg/ffprobe not available, analysis will degrade to skipped")
