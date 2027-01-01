@@ -7,12 +7,24 @@ import { LandingWordmark } from '@/components/LandingMark';
 import { TurnstileWidget } from '@/components/auth/TurnstileWidget';
 import { useI18n } from '@/contexts/I18nContext';
 import { useLightPageTheme } from '@/hooks/useLightPageTheme';
-import { loadGoogleIdentityScript } from '@/lib/externalScripts';
+import { loadAppleSignInScript, loadGoogleIdentityScript } from '@/lib/externalScripts';
 import { cn, isRemoteAuthEnabled } from '@/lib/utils';
 import { authService } from '@/services/authService';
 import { fetchAuthConfig, TOKEN_KEY, type AuthPublicConfig } from '@/services/authWorker';
 
-type BusyKind = 'google' | 'demo' | null;
+type BusyKind = 'google' | 'demo' | 'apple' | 'wechat' | null;
+
+const WECHAT_STATE_KEY = 'weave:wechat_oauth_state';
+
+function randomState(): string {
+  try {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+  }
+}
 
 function sanitizeRedirect(raw: string | null): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/app';
@@ -39,6 +51,9 @@ export function LoginPage() {
   const [googleReady, setGoogleReady] = useState(false);
   const [googleFailed, setGoogleFailed] = useState(false);
   const [googleSlotVisible, setGoogleSlotVisible] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [appleReady, setAppleReady] = useState(false);
+  const [appleFailed, setAppleFailed] = useState(false);
 
   const turnstileRef = useRef('');
   const googleSlotRef = useRef<HTMLDivElement>(null);
@@ -47,6 +62,12 @@ export function LoginPage() {
 
   const googleClientId = (config?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   const turnstileSiteKey = (config?.turnstileSiteKey || import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim();
+  // Apple / 微信登录：仅当认证微服务下发对应凭据（providers 开关为真）时才启用，否则保持禁用并显示「即将开放」
+  const appleClientId = (config?.appleClientId || '').trim();
+  const wechatAppId = (config?.wechatAppId || '').trim();
+  const appleEnabled = Boolean(remote && config && config.providers?.apple !== false && appleClientId);
+  const wechatEnabled = Boolean(remote && config && config.providers?.wechat !== false && wechatAppId);
+  const anySecondaryEnabled = appleEnabled || wechatEnabled;
 
   // 拉取认证微服务的公开配置（Google Client ID / Turnstile Site Key）
   useEffect(() => {
@@ -70,10 +91,12 @@ export function LoginPage() {
 
   const handleTurnstileToken = useCallback((token: string) => {
     turnstileRef.current = token;
+    setTurnstileToken(token);
   }, []);
 
   const resetAfterFailure = useCallback(() => {
     turnstileRef.current = '';
+    setTurnstileToken('');
     setTurnstileResetKey((k) => k + 1);
   }, []);
 
@@ -178,6 +201,146 @@ export function LoginPage() {
   // 只要远程配置成功且尚未失败，就让位给官方按钮，避免出现两个 Google 入口。
   const showFallbackGoogleButton =
     !remote || configError || !googleClientId || googleFailed;
+
+  // Apple：加载 Apple JS SDK 并初始化（仅 provider 启用时）
+  useEffect(() => {
+    if (!appleEnabled || !appleClientId) return;
+    let cancelled = false;
+    setAppleFailed(false);
+    setAppleReady(false);
+    loadAppleSignInScript()
+      .then(() => {
+        if (cancelled) return;
+        const appleId = window.AppleID;
+        if (!appleId?.auth) {
+          setAppleFailed(true);
+          return;
+        }
+        appleId.auth.init({
+          clientId: appleClientId,
+          scope: 'name email',
+          redirectURI: `${window.location.origin}/login`,
+          state: randomState(),
+          usePopup: true,
+        });
+        setAppleReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setAppleFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appleEnabled, appleClientId]);
+
+  const submitAppleIdToken = useCallback(
+    async (idToken: string, name?: string) => {
+      if (busyRef.current) return;
+      setError(null);
+      if (turnstileSiteKey && !turnstileRef.current) {
+        setError(t('login.turnstileRequired'));
+        return;
+      }
+      setBusy('apple');
+      try {
+        const res = await authService.loginWithApple(idToken, name, turnstileRef.current || undefined);
+        finishLogin(res, res.user);
+      } catch (err) {
+        setError(err instanceof Error && err.message ? err.message : t('login.appleFailed'));
+        resetAfterFailure();
+      } finally {
+        setBusy(null);
+      }
+    },
+    [turnstileSiteKey, t, finishLogin, resetAfterFailure],
+  );
+
+  const handleAppleLogin = useCallback(async () => {
+    if (busyRef.current) return;
+    setError(null);
+    if (appleFailed || !appleReady || !window.AppleID?.auth) {
+      setError(t('login.appleLoadFailed'));
+      return;
+    }
+    if (turnstileSiteKey && !turnstileRef.current) {
+      setError(t('login.turnstileRequired'));
+      return;
+    }
+    try {
+      const result = await window.AppleID.auth.signIn();
+      const idToken = result?.authorization?.id_token;
+      if (!idToken) {
+        setError(t('login.appleFailed'));
+        return;
+      }
+      const name = [result?.user?.name?.firstName, result?.user?.name?.lastName].filter(Boolean).join(' ').trim();
+      await submitAppleIdToken(idToken, name || undefined);
+    } catch (err) {
+      // 用户关闭弹窗（popup_closed_by_user）不报错提示
+      const code = (err as { error?: string } | null)?.error;
+      if (code !== 'popup_closed_by_user') setError(t('login.appleFailed'));
+    }
+  }, [appleFailed, appleReady, turnstileSiteKey, t, submitAppleIdToken]);
+
+  const handleWechatLogin = useCallback(() => {
+    if (busyRef.current) return;
+    setError(null);
+    if (!wechatEnabled || !wechatAppId) {
+      setError(t('login.wechatNotConfigured'));
+      return;
+    }
+    const state = randomState();
+    try {
+      sessionStorage.setItem(WECHAT_STATE_KEY, state);
+    } catch {
+      /* ignore */
+    }
+    const redirectUri = `${window.location.origin}/login`;
+    const url =
+      'https://open.weixin.qq.com/connect/qrconnect' +
+      `?appid=${encodeURIComponent(wechatAppId)}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      '&response_type=code&scope=snsapi_login' +
+      `&state=${encodeURIComponent(state)}#wechat_redirect`;
+    setBusy('wechat');
+    window.location.href = url;
+  }, [wechatEnabled, wechatAppId, t]);
+
+  // 微信扫码回调：/login?code=...&state=... → 校验 state 后把 code 交给认证微服务换会话
+  const wechatCallbackHandledRef = useRef(false);
+  const wechatCode = searchParams.get('code');
+  const wechatState = searchParams.get('state');
+  useEffect(() => {
+    if (!remote || !configLoaded || !wechatCode || wechatCallbackHandledRef.current) return;
+    // 配置了 Turnstile 时等验证令牌就绪再提交，避免回调落地即失败
+    if (turnstileSiteKey && !turnstileToken) return;
+    wechatCallbackHandledRef.current = true;
+    let storedState: string | null = null;
+    try {
+      storedState = sessionStorage.getItem(WECHAT_STATE_KEY);
+      sessionStorage.removeItem(WECHAT_STATE_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (!wechatState || !storedState || wechatState !== storedState) {
+      setError(t('login.wechatFailed'));
+      return;
+    }
+    void (async () => {
+      if (busyRef.current) return;
+      setError(null);
+      setBusy('wechat');
+      try {
+        const res = await authService.loginWithWechat(wechatCode, turnstileToken || undefined);
+        finishLogin(res, res.user);
+      } catch (err) {
+        setError(err instanceof Error && err.message ? err.message : t('login.wechatFailed'));
+        resetAfterFailure();
+      } finally {
+        setBusy(null);
+      }
+    })();
+  }, [remote, configLoaded, wechatCode, wechatState, turnstileSiteKey, turnstileToken, t, finishLogin, resetAfterFailure]);
 
   const handleGoogleFallback = useCallback(async () => {
     if (remote) {
@@ -388,9 +551,11 @@ export function LoginPage() {
               <span className="text-[12px] font-semibold uppercase tracking-wide text-[#98a2b3]">
                 {t('login.otherTitle')}
               </span>
-              <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[11px] font-semibold text-[#155dfc]">
-                {t('login.comingSoon')}
-              </span>
+              {!anySecondaryEnabled && (
+                <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[11px] font-semibold text-[#155dfc]">
+                  {t('login.comingSoon')}
+                </span>
+              )}
             </div>
             <div className="mt-3 space-y-2.5">
               <SocialButton
@@ -398,12 +563,21 @@ export function LoginPage() {
                 appearance="white"
                 size="medium"
                 fullWidth
-                disabled
+                disabled={!appleEnabled || busy !== null || appleFailed || !appleReady}
                 data-testid="apple-login-btn"
-                className="h-11 cursor-not-allowed rounded-full text-[14px] font-medium opacity-55"
+                onClick={() => void handleAppleLogin()}
+                className={cn(
+                  'h-11 rounded-full text-[14px] font-medium',
+                  (!appleEnabled || appleFailed || !appleReady) && 'cursor-not-allowed opacity-55',
+                )}
               >
                 {t('login.appleBtn')}
               </SocialButton>
+              {appleEnabled && appleFailed && (
+                <div className="rounded-xl border border-[#fecdca] bg-[#fef3f2] px-4 py-3 text-[13px] text-[#b42318]" role="alert">
+                  {t('login.appleLoadFailed')}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2.5">
                 <SocialButton
                   brand="custom"
@@ -423,11 +597,15 @@ export function LoginPage() {
                   appearance="white"
                   size="medium"
                   fullWidth
-                  disabled
+                  disabled={!wechatEnabled || busy !== null}
                   data-testid="wechat-login-btn"
-                  className="h-11 cursor-not-allowed rounded-full text-[14px] font-medium opacity-55"
+                  onClick={() => handleWechatLogin()}
+                  className={cn(
+                    'h-11 rounded-full text-[14px] font-medium',
+                    !wechatEnabled && 'cursor-not-allowed opacity-55',
+                  )}
                 >
-                  {t('login.wechatBtn')}
+                  {busy === 'wechat' ? t('login.busy') : t('login.wechatBtn')}
                 </SocialButton>
               </div>
             </div>

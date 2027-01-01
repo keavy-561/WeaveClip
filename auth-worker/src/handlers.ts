@@ -6,6 +6,8 @@
  *   GET  /v1/auth/keys
  *   GET  /v1/auth/config
  *   POST /v1/auth/google          { credential, turnstileToken? }
+ *   POST /v1/auth/apple           { idToken, name?, turnstileToken? }
+ *   POST /v1/auth/wechat          { code, turnstileToken? }
  *   POST /v1/auth/demo            { turnstileToken? }
  *   POST /v1/auth/email/otp       { email, turnstileToken }
  *   POST /v1/auth/email/verify    { email, code, turnstileToken? }
@@ -25,6 +27,8 @@ import {
   publicJwkFromPrivatePem,
 } from './crypto.ts';
 import { verifyGoogleIdToken, type GoogleIdentity, type JwksCache } from './google.ts';
+import { verifyAppleIdToken, type AppleIdentity } from './apple.ts';
+import { exchangeWechatCode, type WechatIdentity } from './wechat.ts';
 import {
   ApiError,
   buildCorsHeaders,
@@ -53,12 +57,19 @@ export interface AuthAppDeps {
   now?: () => number;
   googleCache?: { current: JwksCache | null };
   googleJwksUrl?: string;
+  appleCache?: { current: JwksCache | null };
+  appleJwksUrl?: string;
+  wechatApiBase?: string;
   /** 测试可替换验证码发送实现；默认走 Resend。 */
   sendOtpEmail?: (to: string, code: string, ttlMinutes: number) => Promise<void>;
   /** 测试可替换 Turnstile 校验；默认请求 Cloudflare siteverify。 */
   verifyTurnstile?: (token: string, secret: string, remoteIp: string) => Promise<{ ok: boolean; skipped: boolean }>;
   /** 测试可替换 Google 校验；默认走 Google JWKS。 */
   verifyGoogle?: (credential: string, clientId: string) => Promise<GoogleIdentity>;
+  /** 测试可替换 Apple 校验；默认走 Apple JWKS。 */
+  verifyApple?: (idToken: string, clientId: string) => Promise<AppleIdentity>;
+  /** 测试可替换微信换码；默认请求 api.weixin.qq.com。 */
+  exchangeWechat?: (code: string, appId: string, appSecret: string) => Promise<WechatIdentity>;
   logger?: Pick<Console, 'error' | 'warn'>;
 }
 
@@ -103,12 +114,20 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
   const now = deps.now ?? Date.now;
   const logger = deps.logger ?? console;
   const googleCache = deps.googleCache ?? { current: null as JwksCache | null };
+  const appleCache = deps.appleCache ?? { current: null as JwksCache | null };
 
   const verifyTurnstile = deps.verifyTurnstile ?? ((token, secret, ip) => defaultVerifyTurnstile(token, secret, ip, fetchFn));
   const verifyGoogle =
     deps.verifyGoogle ??
     ((credential, clientId) =>
       verifyGoogleIdToken(credential, clientId, { fetchFn, now, jwksUrl: deps.googleJwksUrl }, googleCache));
+  const verifyApple =
+    deps.verifyApple ??
+    ((idToken, clientId) =>
+      verifyAppleIdToken(idToken, clientId, { fetchFn, now, jwksUrl: deps.appleJwksUrl }, appleCache));
+  const exchangeWechat =
+    deps.exchangeWechat ??
+    ((code, appId, appSecret) => exchangeWechatCode(code, appId, appSecret, { fetchFn, apiBase: deps.wechatApiBase }));
   const sendOtpEmail =
     deps.sendOtpEmail ??
     ((to, code, ttlMinutes) =>
@@ -188,6 +207,9 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
       role: 'demo',
       provider: 'demo',
       googleSub: null,
+      appleSub: null,
+      wechatOpenid: null,
+      wechatUnionid: null,
       createdAt: ts,
       updatedAt: ts,
     };
@@ -229,6 +251,9 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
       role: 'user',
       provider: 'google',
       googleSub: identity.sub,
+      appleSub: null,
+      wechatOpenid: null,
+      wechatUnionid: null,
       createdAt: ts,
       updatedAt: ts,
     };
@@ -258,6 +283,140 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
       throw new ApiError(401, 'google_invalid', 'Google 登录凭证无效或已过期，请重新登录');
     }
     const user = await upsertExternalUser(identity);
+    const bundle = await issueTokens(user);
+    return jsonResponse(bundle, 200, cors);
+  }
+
+  /** Apple 登录：按 appleSub 回查 → 同邮箱合并 → 新建（provider=apple）。 */
+  async function upsertAppleUser(identity: AppleIdentity, requestedName: string): Promise<UserRecord> {
+    const ts = now();
+    const bySub = await store.findUserByAppleSub(identity.sub);
+    if (bySub) {
+      const updated: UserRecord = {
+        ...bySub,
+        name: requestedName || bySub.name,
+        updatedAt: ts,
+      };
+      await store.updateUser(updated);
+      return updated;
+    }
+    // Apple 隐藏邮箱（@privaterelay.appleid.com）与会话邮箱都可作为合并依据；没有邮箱时生成占位邮箱
+    const email = identity.email || `apple-${identity.sub.slice(0, 16)}@appleid.weaveclip.local`;
+    const byEmail = identity.email ? await store.findUserByEmail(identity.email) : null;
+    if (byEmail) {
+      const linked: UserRecord = {
+        ...byEmail,
+        appleSub: identity.sub,
+        name: requestedName || byEmail.name,
+        updatedAt: ts,
+      };
+      await store.updateUser(linked);
+      return linked;
+    }
+    const created: UserRecord = {
+      id: randomId('usr', 12),
+      email,
+      name: requestedName || email.split('@')[0],
+      avatar: null,
+      role: 'user',
+      provider: 'apple',
+      googleSub: null,
+      appleSub: identity.sub,
+      wechatOpenid: null,
+      wechatUnionid: null,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    try {
+      await store.insertUser(created);
+      return created;
+    } catch (error) {
+      const raced = await store.findUserByAppleSub(identity.sub);
+      if (raced) return raced;
+      throw error;
+    }
+  }
+
+  /** 微信登录：按 openid 回查 → 新建（provider=wechat，微信不提供邮箱，使用占位邮箱）。 */
+  async function upsertWechatUser(identity: WechatIdentity): Promise<UserRecord> {
+    const ts = now();
+    const byOpenid = await store.findUserByWechatOpenid(identity.openid);
+    if (byOpenid) {
+      const updated: UserRecord = {
+        ...byOpenid,
+        name: identity.nickname || byOpenid.name,
+        avatar: identity.avatar ?? byOpenid.avatar,
+        wechatUnionid: identity.unionid ?? byOpenid.wechatUnionid,
+        updatedAt: ts,
+      };
+      await store.updateUser(updated);
+      return updated;
+    }
+    const created: UserRecord = {
+      id: randomId('usr', 12),
+      email: `wechat-${identity.openid}@wechat.weaveclip.local`,
+      name: identity.nickname || '微信用户',
+      avatar: identity.avatar,
+      role: 'user',
+      provider: 'wechat',
+      googleSub: null,
+      appleSub: null,
+      wechatOpenid: identity.openid,
+      wechatUnionid: identity.unionid,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    try {
+      await store.insertUser(created);
+      return created;
+    } catch (error) {
+      const raced = await store.findUserByWechatOpenid(identity.openid);
+      if (raced) return raced;
+      throw error;
+    }
+  }
+
+  async function handleApple(request: Request, cors: Record<string, string>): Promise<Response> {
+    if (!config.appleClientId) {
+      throw new ApiError(503, 'apple_not_configured', 'Apple 登录尚未配置，请使用 Google 登录或演示账号');
+    }
+    const ip = getClientIp(request);
+    await consumeLimit(`ip:${ip}:apple`, 30, 600);
+    const body = await readJsonBody(request);
+    await assertHuman(readString(body, 'turnstileToken', 4096), ip);
+    const idToken = readString(body, 'idToken', 8192);
+    if (!idToken) throw new ApiError(400, 'missing_id_token', '缺少 Apple 登录凭证');
+    const requestedName = readString(body, 'name', 120).trim();
+    let identity: AppleIdentity;
+    try {
+      identity = await verifyApple(idToken, config.appleClientId);
+    } catch (error) {
+      logger.warn?.('[auth] apple token rejected', error instanceof Error ? error.message : String(error));
+      throw new ApiError(401, 'apple_invalid', 'Apple 登录凭证无效或已过期，请重新登录');
+    }
+    const user = await upsertAppleUser(identity, requestedName);
+    const bundle = await issueTokens(user);
+    return jsonResponse(bundle, 200, cors);
+  }
+
+  async function handleWechat(request: Request, cors: Record<string, string>): Promise<Response> {
+    if (!config.wechatAppId || !config.wechatAppSecret) {
+      throw new ApiError(503, 'wechat_not_configured', '微信登录尚未配置，请使用 Google 登录或演示账号');
+    }
+    const ip = getClientIp(request);
+    await consumeLimit(`ip:${ip}:wechat`, 30, 600);
+    const body = await readJsonBody(request);
+    await assertHuman(readString(body, 'turnstileToken', 4096), ip);
+    const code = readString(body, 'code', 512);
+    if (!code) throw new ApiError(400, 'missing_code', '缺少微信授权码');
+    let identity: WechatIdentity;
+    try {
+      identity = await exchangeWechat(code, config.wechatAppId, config.wechatAppSecret);
+    } catch (error) {
+      logger.warn?.('[auth] wechat code rejected', error instanceof Error ? error.message : String(error));
+      throw new ApiError(401, 'wechat_invalid', '微信授权失败或已过期，请重新扫码登录');
+    }
+    const user = await upsertWechatUser(identity);
     const bundle = await issueTokens(user);
     return jsonResponse(bundle, 200, cors);
   }
@@ -353,6 +512,9 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
         role: 'user',
         provider: 'email',
         googleSub: null,
+        appleSub: null,
+        wechatOpenid: null,
+        wechatUnionid: null,
         createdAt: ts,
         updatedAt: ts,
       };
@@ -429,14 +591,26 @@ export function createAuthApp(deps: AuthAppDeps): AuthApp {
       return jsonResponse(
         {
           googleClientId: config.googleClientId,
+          appleClientId: config.appleClientId,
+          wechatAppId: config.wechatAppId,
           turnstileSiteKey: config.turnstileSiteKey,
           emailOtpEnabled: config.emailOtpEnabled,
+          // 登录方式开关：前端据此决定 Apple / 微信按钮是否可点（未配置时保持禁用并提示即将开放）
+          providers: {
+            google: Boolean(config.googleClientId),
+            apple: Boolean(config.appleClientId),
+            wechat: Boolean(config.wechatAppId && config.wechatAppSecret),
+            emailOtp: config.emailOtpEnabled,
+            demo: true,
+          },
         },
         200,
         cors,
       );
     }
     if (method === 'POST' && path === '/v1/auth/google') return handleGoogle(request, cors);
+    if (method === 'POST' && path === '/v1/auth/apple') return handleApple(request, cors);
+    if (method === 'POST' && path === '/v1/auth/wechat') return handleWechat(request, cors);
     if (method === 'POST' && path === '/v1/auth/demo') return handleDemo(request, cors);
     if (method === 'POST' && path === '/v1/auth/email/otp') return handleOtpRequest(request, cors);
     if (method === 'POST' && path === '/v1/auth/email/verify') return handleOtpVerify(request, cors);

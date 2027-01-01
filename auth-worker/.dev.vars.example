@@ -8,3 +8,8 @@ TURNSTILE_SITE_KEY=your-turnstile-site-key
 RESEND_API_KEY=re_your_resend_api_key
 RESEND_FROM=WeaveClip <no-reply@auth.example.dev>
 ENABLE_EMAIL_OTP=false
+# Apple Sign in with Apple（Service ID / Web Client ID）；留空则 Apple 登录返回 503
+APPLE_CLIENT_ID=
+# 微信开放平台网站应用；两者同时配置后微信扫码登录开放（WECHAT_APP_SECRET 生产环境用 wrangler secret put 写入）
+WECHAT_APP_ID=
+WECHAT_APP_SECRET=

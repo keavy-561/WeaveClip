@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Play, Plus, Search, Sparkles, Wand2, Clock, Film, Zap } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { TopNav } from '@/components/TopNav';
-import { MOCK_DRAFTS, MOCK_TEMPLATES, type DraftCardItem } from '@/data/mockProject';
+import { MOCK_DRAFTS, type DraftCardItem } from '@/data/mockProject';
 import { projectService } from '@/services/projectService';
+import { FALLBACK_TEMPLATES, formatUsesCount, templateService, type TemplateItem } from '@/services/templateService';
 import type { Project } from '@/types/project';
 import { isRealApiMode, isWebDemoMode } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,27 @@ export function HomePage() {
   const [loadingDrafts, setLoadingDrafts] = useState(realMode);
   const [draftsError, setDraftsError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [templates, setTemplates] = useState<TemplateItem[]>(FALLBACK_TEMPLATES);
+
+  // 云端模板：真实 API 模式拉取 /api/templates；离线或失败时保留本地兜底目录
+  useEffect(() => {
+    if (!realMode) {
+      setTemplates(FALLBACK_TEMPLATES);
+      return;
+    }
+    let cancelled = false;
+    templateService
+      .list()
+      .then((list) => {
+        if (!cancelled && list.length > 0) setTemplates(list);
+      })
+      .catch(() => {
+        /* 模板拉取失败不阻塞首页，保留兜底目录 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [realMode]);
 
   useEffect(() => {
     if (!realMode) return;
@@ -335,17 +357,18 @@ export function HomePage() {
             </div>
           </div>
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-            {MOCK_TEMPLATES.map((tp) => (
+            {templates.map((tp) => (
               <button
                 key={tp.id}
                 type="button"
-                onClick={() => goCreate(tp.title)}
+                onClick={() => goCreate(tp.prompt || tp.title)}
                 className="group flex items-center gap-3 rounded-xl border border-weave-line bg-weave-panel p-2.5 text-left hover:border-weave-ai/50 cursor-pointer"
+                data-testid="template-card"
               >
-                <img src={tp.thumb} alt={tp.title} className="h-16 w-24 rounded-lg object-cover" />
+                <img src={tp.coverUrl} alt={tp.title} className="h-16 w-24 rounded-lg object-cover" />
                 <div className="min-w-0">
                   <div className="truncate text-[13px] font-semibold text-weave-txt group-hover:text-[#C7BFFF]">{tp.title}</div>
-                  <div className="mt-1 text-[11px] text-weave-txt3">{tp.users} {t('home.usersUnit')}</div>
+                  <div className="mt-1 text-[11px] text-weave-txt3">{formatUsesCount(tp.usesCount)} {t('home.usersUnit')}</div>
                 </div>
               </button>
             ))}

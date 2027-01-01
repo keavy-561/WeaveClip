@@ -28,10 +28,11 @@ Google Identity Services 与 Cloudflare Worker 的 CORS 都需要真实的 http(
 ## 本地开发
 
 ```bash
-# 前置：Rust 1.77+、Go 1.22+、pnpm、FFmpeg
+# 前置：Rust 1.77+、Go 1.22+、Node 20 + pnpm 9、FFmpeg
 cd desktop
-scripts/build-sidecar.sh            # 生成 src-tauri/binaries/weaveclip-server-<host>
-scripts/fetch-ffmpeg.sh             # 可选：随包 FFmpeg；开发时可直接用 PATH 中的 ffmpeg
+pnpm install                        # 安装 @tauri-apps/cli（2.x，锁文件已提交）
+bash scripts/build-sidecar.sh       # 生成 src-tauri/binaries/weaveclip-server-<host>
+bash scripts/fetch-ffmpeg.sh        # 可选：随包 FFmpeg；开发时可直接用 PATH 中的 ffmpeg
 pnpm -C ../web install
 pnpm tauri dev                      # 前端热更新（localhost:3000 代理到 sidecar）
 ```
@@ -40,14 +41,26 @@ pnpm tauri dev                      # 前端热更新（localhost:3000 代理到
 
 ```bash
 cd desktop
-pnpm -C ../web build
-node scripts/stage-frontend.mjs     # 复制 web/dist -> resources/web-dist
-scripts/build-sidecar.sh
-scripts/fetch-ffmpeg.sh
-pnpm tauri build                    # 产物：src-tauri/target/release/bundle/{nsis,dmg,app}
+pnpm install
+pnpm -C ../web install
+bash scripts/build-sidecar.sh
+bash scripts/fetch-ffmpeg.sh        # 需先把 FFMPEG_BIN / FFPROBE_BIN 指向可取用的可执行文件
+pnpm tauri build                    # beforeBuildCommand 自动构建 web 并 stage 到 resources/web-dist；产物：src-tauri/target/release/bundle/{nsis,dmg,deb,app}
 ```
 
-把安装包上传到 GitHub Releases 后，在 `web/src/pages/Landing/DownloadPage.tsx` 的 `DESKTOP_RELEASES.platforms.*.url/size` 填入链接与体积，官网下载页会自动从“即将发布”切换为可下载。
+`pnpm tauri build --target <triple>` 可交叉指定目标；`tauri.conf.json` 的 `frontendDist` 为 `../../web/dist`（相对 `src-tauri` 目录解析到仓库 `web/dist`）。
+
+### CI 自动构建（`.github/workflows/desktop.yml`）
+
+- 触发：`workflow_dispatch` 手动触发，或推送 `v*` 标签（自动附加安装包到 GitHub Release）。
+- 平台：`macos-latest`（Apple Silicon `aarch64-apple-darwin`，dmg/app）、`windows-latest`（`x86_64-pc-windows-msvc`，nsis/msi）、`ubuntu-22.04`（`x86_64-unknown-linux-gnu`，deb）。
+- 内置 FFmpeg：Linux / Windows 下载 BtbN 静态构建（gpl）复制到 `src-tauri/resources/{ffmpeg,ffprobe}/`；macOS 用 Homebrew 安装后由 `fetch-ffmpeg.sh` 复制。
+- 可选签名 Secrets：
+  - macOS：`APPLE_CERTIFICATE`（base64 p12）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`；公证再配 `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`。未配置时使用 `signingIdentity: "-"`（ad-hoc）。
+  - Windows：`WINDOWS_CERTIFICATE`（base64 pfx）、`WINDOWS_CERTIFICATE_PASSWORD`。配置后 workflow 会把证书导入 `Cert:\CurrentUser\My`，并在 `src-tauri/tauri.ci.json` 写入 `certificateThumbprint` 后通过 `--config` 叠加给 Tauri。
+- 产物：每个平台上传 artifact `weaveclip-desktop-<target>`；`v*` 标签还会把安装包加入 Release。
+
+发布后在 `web/src/pages/Landing/DownloadPage.tsx` 的 `DESKTOP_RELEASES.platforms.*.url/size` 填入链接与体积，官网下载页会自动从“即将发布”切换为可下载。
 
 ## 换成正式公钥
 
@@ -66,6 +79,6 @@ cp ./.keys/jwt-public.pem ../desktop/src-tauri/keys/jwt-public.pem
 
 ## 已知限制
 
-- 当前仓库的 GitHub App 令牌没有 `workflow` 权限，无法在 CI 中自动构建桌面包；需在本地或自建 runner 上执行上述命令。
-- 本仓库的开发 VM 没有 Rust/GTK 环境，`cargo check` 需在开发机执行；配置与资源路径已按 Tauri 2 的校验规则核对。
-- 代码签名 / 公证（Windows Authenticode、macOS notarization）需要开发者证书，当前产物未签名。
+- 桌面安装包由 GitHub Actions `desktop.yml` 构建；本仓库开发 VM 无 Rust/GTK 环境，本地未执行 `cargo check` / `tauri build`，首次 CI 运行前需关注各平台构建日志。
+- 代码签名 / 公证依赖外部证书 Secrets；未配置时产物未签名（macOS 为 ad-hoc），Windows SmartScreen 与 macOS Gatekeeper 会提示。
+- 未做代码签名时 Linux 仅产出 deb（未配置 AppImage/rpm）。

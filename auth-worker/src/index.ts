@@ -29,6 +29,9 @@ function parseNumber(value: string | undefined, fallback: number): number {
 export function buildConfig(env: Env): AuthConfig {
   return {
     googleClientId: (env.GOOGLE_CLIENT_ID || '').trim(),
+    appleClientId: (env.APPLE_CLIENT_ID || '').trim(),
+    wechatAppId: (env.WECHAT_APP_ID || '').trim(),
+    wechatAppSecret: (env.WECHAT_APP_SECRET || '').trim(),
     jwtSecret: (env.JWT_SECRET || '').trim(),
     jwtPrivateKeyPem: (env.JWT_PRIVATE_KEY || '').trim() || undefined,
     allowedOrigins: (env.ALLOWED_ORIGINS || 'http://localhost:3000,http://localhost:4173')

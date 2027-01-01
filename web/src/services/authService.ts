@@ -5,7 +5,9 @@ import {
   fetchMeRemote,
   getStoredRefreshToken,
   loginAsDemoRemote,
+  loginWithAppleRemote,
   loginWithGoogleRemote,
+  loginWithWechatRemote,
   logoutRemote,
   refreshRemoteSession,
   requestEmailOtpRemote,
@@ -135,6 +137,26 @@ export const authService = {
       return this.login(mockAccount.email, mockAccount.password);
     }
     const session = await loginWithGoogleRemote(credential, turnstileToken);
+    saveSession(session);
+    return sessionToResponse(session);
+  },
+
+  /** Apple 登录：认证微服务校验 id_token（Apple JWKS）并签发会话；未启用远程认证时回退 mock 登录。 */
+  async loginWithApple(idToken: string, name?: string, turnstileToken?: string): Promise<AuthResponse> {
+    if (!isRemoteAuthEnabled()) {
+      return this.login(mockAccount.email, mockAccount.password);
+    }
+    const session = await loginWithAppleRemote(idToken, name, turnstileToken);
+    saveSession(session);
+    return sessionToResponse(session);
+  },
+
+  /** 微信扫码登录：认证微服务用 code 换取 openid 并签发会话；未启用远程认证时回退 mock 登录。 */
+  async loginWithWechat(code: string, turnstileToken?: string): Promise<AuthResponse> {
+    if (!isRemoteAuthEnabled()) {
+      return this.login(mockAccount.email, mockAccount.password);
+    }
+    const session = await loginWithWechatRemote(code, turnstileToken);
     saveSession(session);
     return sessionToResponse(session);
   },

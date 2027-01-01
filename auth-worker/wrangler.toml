@@ -14,6 +14,10 @@ ALLOWED_ORIGINS = "http://localhost:3000,http://localhost:4173,https://weaveclip
 APP_URL = "https://weaveclip.pages.dev"
 # Google OAuth Web Client ID（公开值，可放 vars；也可用 secret）
 GOOGLE_CLIENT_ID = ""
+# Apple Service ID（Sign in with Apple 的 Web client_id，公开值）；留空则 Apple 登录返回 503 apple_not_configured
+APPLE_CLIENT_ID = ""
+# 微信开放平台网站应用 AppID（公开值，经 /v1/auth/config 下发）；留空则微信登录返回 503 wechat_not_configured
+WECHAT_APP_ID = ""
 # Cloudflare Turnstile Site Key（公开值，下发给前端渲染组件）
 TURNSTILE_SITE_KEY = ""
 # 邮箱验证码登录：当前仅开放 Google，保持 false；Resend 配好后可改 true 开放
@@ -22,6 +26,7 @@ ACCESS_TTL_SECONDS = "3600"
 REFRESH_TTL_SECONDS = "2592000"
 
 # Secrets（不要写进仓库，用 `npx wrangler secret put <NAME>` 配置）：
+#   WECHAT_APP_SECRET  微信开放平台网站应用 AppSecret（与 WECHAT_APP_ID 同时配置后微信登录才开放）
 #   JWT_PRIVATE_KEY    推荐。ES256 私钥（PKCS#8 PEM），node scripts/gen-keys.mjs 生成；
 #                      公钥配到 Go 后端 CF_AUTH_PUBLIC_KEY_PEM 与桌面端，客户端只持有公钥
 #   JWT_SECRET         仅未配置私钥时使用（HS256）：至少 32 位随机串，且与 Go 后端一致

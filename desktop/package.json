@@ -1,0 +1,17 @@
+{
+  "name": "weaveclip-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "WeaveClip 桌面端（Tauri 2 外壳）",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "sidecar": "bash scripts/build-sidecar.sh",
+    "stage-frontend": "node scripts/stage-frontend.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  },
+  "packageManager": "pnpm@9.15.9"
+}

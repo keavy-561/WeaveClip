@@ -340,7 +340,13 @@
     "footer": "统一身份认证 · Cloudflare Workers + D1 驱动",
     "turnstileRequired": "请先完成人机验证后再登录。",
     "errorGeneric": "登录失败，请稍后重试。",
-    "busy": "正在登录…"
+    "busy": "正在登录…",
+    "appleFailed": "Apple 登录失败，请重试。",
+    "appleLoadFailed": "Apple 登录组件加载失败，请检查网络后刷新重试。",
+    "appleNotConfigured": "Apple 登录暂未配置",
+    "wechatFailed": "微信授权失败或已过期，请重新扫码。",
+    "wechatNotConfigured": "微信登录暂未配置",
+    "wechatRedirecting": "正在跳转微信扫码…"
   },
   "landing": {
     "nav": {

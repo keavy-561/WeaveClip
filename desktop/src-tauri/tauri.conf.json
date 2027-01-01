@@ -7,7 +7,7 @@
     "beforeDevCommand": "pnpm -C ../web dev",
     "devUrl": "http://localhost:3000",
     "beforeBuildCommand": "pnpm -C ../web build && node scripts/stage-frontend.mjs",
-    "frontendDist": "../web/dist"
+    "frontendDist": "../../web/dist"
   },
   "app": {
     "security": {

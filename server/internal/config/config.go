@@ -74,6 +74,15 @@ type Config struct {
 	CORS struct {
 		AllowedOrigins []string `yaml:"allowed_origins"`
 	} `yaml:"cors"`
+
+	// Billing 支付配置：Stripe Checkout + Webhook；密钥为空时支付接口返回 503（billing not configured）。
+	Billing struct {
+		StripeSecretKey     string `yaml:"stripe_secret_key"`
+		StripeWebhookSecret string `yaml:"stripe_webhook_secret"`
+		StripeAPIBase       string `yaml:"stripe_api_base"`
+		SuccessURL          string `yaml:"success_url"`
+		CancelURL           string `yaml:"cancel_url"`
+	} `yaml:"billing"`
 }
 
 //go:embed defaults/desktop.yaml
@@ -228,6 +237,21 @@ func overrideFromEnv(cfg *Config) {
 	}
 	if v := os.Getenv("FFPROBE_PATH"); v != "" {
 		cfg.FFmpeg.FFprobePath = v
+	}
+	if v := os.Getenv("STRIPE_SECRET_KEY"); v != "" {
+		cfg.Billing.StripeSecretKey = v
+	}
+	if v := os.Getenv("STRIPE_WEBHOOK_SECRET"); v != "" {
+		cfg.Billing.StripeWebhookSecret = v
+	}
+	if v := os.Getenv("STRIPE_API_BASE"); v != "" {
+		cfg.Billing.StripeAPIBase = v
+	}
+	if v := os.Getenv("BILLING_SUCCESS_URL"); v != "" {
+		cfg.Billing.SuccessURL = v
+	}
+	if v := os.Getenv("BILLING_CANCEL_URL"); v != "" {
+		cfg.Billing.CancelURL = v
 	}
 	if v := os.Getenv("CORS_ALLOWED_ORIGINS"); v != "" {
 		cfg.CORS.AllowedOrigins = strings.Split(v, ",")

@@ -340,7 +340,13 @@
     "footer": "Unified identity · powered by Cloudflare Workers + D1",
     "turnstileRequired": "Please complete the human verification first.",
     "errorGeneric": "Sign-in failed. Please try again later.",
-    "busy": "Signing in…"
+    "busy": "Signing in…",
+    "appleFailed": "Apple sign-in failed. Please try again.",
+    "appleLoadFailed": "Failed to load Apple sign-in. Check your network and refresh.",
+    "appleNotConfigured": "Apple sign-in · Not configured",
+    "wechatFailed": "WeChat authorization failed or expired. Please scan again.",
+    "wechatNotConfigured": "WeChat sign-in · Not configured",
+    "wechatRedirecting": "Redirecting to WeChat…"
   },
   "landing": {
     "nav": {

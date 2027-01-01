@@ -46,18 +46,18 @@ func Up(db *sql.DB, dir string) error {
 		if err != nil {
 			return err
 		}
-	if _, err := tx.Exec(string(sqlBytes)); err != nil {
-		if rbErr := tx.Rollback(); rbErr != nil {
-			return fmt.Errorf("migrate up %s rollback: %w", ver, rbErr)
+		if _, err := tx.Exec(string(sqlBytes)); err != nil {
+			if rbErr := tx.Rollback(); rbErr != nil {
+				return fmt.Errorf("migrate up %s rollback: %w", ver, rbErr)
+			}
+			return fmt.Errorf("migrate up %s: %w", ver, err)
 		}
-		return fmt.Errorf("migrate up %s: %w", ver, err)
-	}
-	if _, err := tx.Exec("INSERT INTO schema_migrations(version) VALUES($1)", ver); err != nil {
-		if rbErr := tx.Rollback(); rbErr != nil {
-			return fmt.Errorf("migrate up %s rollback: %w", ver, rbErr)
+		if _, err := tx.Exec("INSERT INTO schema_migrations(version) VALUES($1)", ver); err != nil {
+			if rbErr := tx.Rollback(); rbErr != nil {
+				return fmt.Errorf("migrate up %s rollback: %w", ver, rbErr)
+			}
+			return err
 		}
-		return err
-	}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
