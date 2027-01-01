@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"math"
 	"testing"
 )
@@ -53,5 +54,26 @@ func TestAlignPCM_KnownDelay(t *testing.T) {
 	}
 	if got.Score < 0.5 {
 		t.Fatalf("expected strong correlation, got %+v", got)
+	}
+}
+
+func TestAlignPCM_RejectsShortOverlap(t *testing.T) {
+	// 两段各约 0.6s 的脉冲，只有在接近 ±5s 的极端滞后时才会短暂重叠。
+	ref := burstTrack(22050, 0.05, 0.6)
+	tgt := burstTrack(22050, 0.05, 0.6)
+	got := AlignPCM(ref, tgt, 22050)
+	if got.Score != 0 {
+		t.Fatalf("short clips must not accept a high-score tiny overlap, got %+v", got)
+	}
+}
+
+func TestReadPCMSamples_RespectsByteCap(t *testing.T) {
+	raw := make([]byte, 64)
+	got, err := readPCMSamples(bytes.NewReader(raw), 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("expected 4 samples from 16-byte cap, got %d", len(got))
 	}
 }

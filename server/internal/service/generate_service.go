@@ -215,11 +215,6 @@ func (s *GenerateService) postProcessDSL(raw []byte, usableAssets, allAssets []m
 			}
 		}
 	}
-	if beats := beatsFromAssets(allAssets); len(beats) > 0 {
-		if ai.SnapMainTrackToBeats(&doc, beats, 0.12) {
-			changed = true
-		}
-	}
 	if autoMusic {
 		hasAudioClips := false
 		for _, tr := range doc.Tracks {
@@ -265,6 +260,11 @@ func (s *GenerateService) postProcessDSL(raw []byte, usableAssets, allAssets []m
 			}
 		}
 	}
+	if beats := ai.TimelineBeatsFromSoundtrack(&doc, assetBeatMap(allAssets)); len(beats) > 0 {
+		if ai.SnapMainTrackToBeats(&doc, beats, 0.12) {
+			changed = true
+		}
+	}
 	if !changed {
 		return raw
 	}
@@ -283,25 +283,14 @@ func round3Float(v float64) float64 {
 	return float64(int(v*1000+0.5)) / 1000
 }
 
-func beatsFromAssets(assets []model.Asset) []float64 {
-	pick := func(preferAudio bool) []float64 {
-		for _, a := range assets {
-			if preferAudio && a.Type != "audio" {
-				continue
-			}
-			if !preferAudio && a.Type != "video" {
-				continue
-			}
-			if times := extractBeatTimes(a.Analysis); len(times) > 0 {
-				return times
-			}
+func assetBeatMap(assets []model.Asset) map[string][]float64 {
+	out := make(map[string][]float64, len(assets))
+	for _, a := range assets {
+		if times := extractBeatTimes(a.Analysis); len(times) > 0 {
+			out[strconv.Itoa(int(a.ID))] = times
 		}
-		return nil
 	}
-	if times := pick(true); len(times) > 0 {
-		return times
-	}
-	return pick(false)
+	return out
 }
 
 func extractBeatTimes(raw []byte) []float64 {

@@ -317,6 +317,10 @@ func (d Deps) alignMulticam(ctx context.Context, projectID uint, results []map[s
 				slog.Warn("multicam align failed", "assetId", videos[i].ID, "error", alignErr)
 				continue
 			}
+			if aligned == nil || aligned.Score <= 0 {
+				slog.Warn("multicam align rejected: insufficient overlap or score", "assetId", videos[i].ID)
+				continue
+			}
 			patch["multicam"] = map[string]any{
 				"referenceAssetId": refID,
 				"offsetSec":        aligned.OffsetSec,

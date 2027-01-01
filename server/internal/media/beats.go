@@ -14,27 +14,28 @@ type BeatGrid struct {
 
 // DetectBeats 从本地音视频文件检测节奏点（能量起音峰值）。
 func DetectBeats(ctx context.Context, tools Tools, localFile string) (*BeatGrid, error) {
-	samples, err := DecodeMonoPCM(ctx, tools, localFile, defaultPCMRate)
+	energy, err := DecodeFrameEnergies(ctx, tools, localFile, defaultPCMRate)
 	if err != nil {
 		return nil, err
 	}
-	return DetectBeatsFromPCM(samples, defaultPCMRate), nil
+	return DetectBeatsFromEnergies(energy), nil
 }
 
 // DetectBeatsFromPCM 对单声道 PCM 做起音检测并估计 BPM。
 func DetectBeatsFromPCM(samples []float32, sampleRate int) *BeatGrid {
-	grid := &BeatGrid{Times: []float64{}}
 	if sampleRate <= 0 || len(samples) < sampleRate/10 {
-		return grid
+		return &BeatGrid{Times: []float64{}}
 	}
-	hop := sampleRate / 100 // 10ms
-	if hop < 1 {
-		hop = 1
-	}
-	energy := frameEnergies(samples, hop)
+	return DetectBeatsFromEnergies(frameEnergies(samples, analysisHop(sampleRate)))
+}
+
+// DetectBeatsFromEnergies 对 100Hz 能量包络做起音检测并估计 BPM。
+func DetectBeatsFromEnergies(energy []float64) *BeatGrid {
+	grid := &BeatGrid{Times: []float64{}}
 	if len(energy) < 8 {
 		return grid
 	}
+	hopSeconds := 1.0 / float64(energyHopHz)
 	onset := make([]float64, len(energy))
 	for i := 1; i < len(energy); i++ {
 		d := energy[i] - energy[i-1]
@@ -72,7 +73,7 @@ func DetectBeatsFromPCM(samples []float32, sampleRate int) *BeatGrid {
 			thresh = 0.01
 		}
 		if onset[i] >= thresh && onset[i] >= onset[i-1] && onset[i] >= onset[i+1] && i-last >= minGap {
-			times = append(times, float64(i*hop)/float64(sampleRate))
+			times = append(times, float64(i)*hopSeconds)
 			last = i
 		}
 	}
