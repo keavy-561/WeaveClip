@@ -375,10 +375,7 @@ func cssNumber(v string) (float64, bool) {
 }
 
 func cssDeg(v string) (float64, bool) {
-	v = strings.TrimSpace(strings.ToLower(v))
-	if strings.HasSuffix(v, "deg") {
-		v = strings.TrimSuffix(v, "deg")
-	}
+	v = strings.TrimSuffix(strings.TrimSpace(strings.ToLower(v)), "deg")
 	f, err := strconv.ParseFloat(v, 64)
 	if err != nil {
 		return 0, false
