@@ -2,7 +2,7 @@ import { renderService } from './generateService';
 
 export interface RenderProgressCallbacks {
   onProgress: (pct: number, status: string) => void;
-  onDone: (info: { downloadUrl?: string | null; downloadPath?: string | null }) => void;
+  onDone: (info: { downloadUrl?: string | null; downloadPath?: string | null; mode?: string; warnings?: string[] }) => void;
   onError: (msg?: string) => void;
 }
 
@@ -11,6 +11,10 @@ const unwrap = (raw: unknown): Record<string, unknown> => {
   if (obj.data && typeof obj.data === 'object') return obj.data as Record<string, unknown>;
   return obj;
 };
+
+/** 引擎能力边界告警（WO17）：WS 终态消息与 HTTP 状态行都带 warnings 数组。 */
+export const toStringArray = (raw: unknown): string[] =>
+  Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [];
 
 export const normPct = (raw: unknown): number => {
   const p = Number(raw ?? 0);
@@ -49,6 +53,8 @@ export function watchRenderProgress(renderId: string, cb: RenderProgressCallback
       cb.onDone({
         downloadUrl: typeof st.downloadUrl === 'string' ? st.downloadUrl : null,
         downloadPath: typeof st.downloadPath === 'string' ? st.downloadPath : null,
+        mode: typeof st.mode === 'string' ? st.mode : undefined,
+        warnings: toStringArray(st.warnings),
       });
       cleanup();
       return;

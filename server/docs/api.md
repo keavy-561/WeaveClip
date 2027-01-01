@@ -545,15 +545,22 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 {
   "format": "mp4",
   "resolution": "1080x1920",
-  "fps": 30
+  "fps": 30,
+  "quality": "mid",
+  "mode": "fast"
 }
 ```
+
+- `quality`：`high | mid（默认）| low`，仅作用于快速（FFmpeg）管线。
+- `mode`（WO17 双渲染模式）：`fast`（默认，Go + FFmpeg）| `effects`（OpenFilm 浏览器逐帧渲染，支持网页动效；同一份时间线 DSL，导出为 OpenFilm Protocol 0.1 工程后渲染）。缺省/空串按 `fast`。
+- `mode` 非法 → 400；`effects` 但 worker 侧渲染器不可用（未安装 effects-renderer 依赖 / chromium-headless-shell）→ 503 `EFFECTS_RENDERER_UNAVAILABLE`，**不静默回退**快速模式。
 
 响应 202：
 ```json
 {
   "renderId": 1,
-  "status": "pending"
+  "status": "pending",
+  "mode": "fast"
 }
 ```
 
@@ -574,9 +581,16 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 {
   "status": "completed",
   "progress": 100,
-  "downloadUrl": "https://minio.local/weaveclip/renders/1/output.mp4"
+  "mode": "effects",
+  "downloadUrl": "https://minio.local/weaveclip/renders/1/output.mp4",
+  "warnings": [
+    "clip \"c1\": audio denoise is a fast-mode (FFmpeg) feature and is not applied in effects mode"
+  ]
 }
 ```
+
+- `mode`：本次渲染实际使用的引擎（`fast | effects`）。
+- `warnings`：引擎能力边界告警数组（可为 null）。快速模式列出被忽略的转场/动画/特效名；特效模式列出未应用的快速模式独有参数（降噪/补帧/保调）、字幕 ASS 动画、画质档位说明、画幅比例差异与 OpenFilm 渲染提示。**逐条列出，不静默丢弃**。
 
 失败时 `status=failed` 并附 `error` 字段；实时进度推送另见下方 WebSocket 端点。
 
@@ -591,7 +605,7 @@ AI 对话式修改时间线（同步返回）。服务端将返回的 operations
 
 ```json
 { "type": "progress", "data": { "percent": 45, "stage": "concatenating clips" } }
-{ "type": "completed", "data": { "downloadUrl": "https://s3.../render/xxx.mp4", "fileSize": 15728640 } }
+{ "type": "completed", "data": { "downloadUrl": "https://s3.../render/xxx.mp4", "fileSize": 15728640, "mode": "effects", "warnings": ["..."], "renderSeconds": 13.4 } }
 { "type": "error", "data": { "message": "FFmpeg error: ..." } }
 ```
 
@@ -744,6 +758,7 @@ Prometheus 文本格式（`Content-Type: text/plain; version=0.0.4`）。配置 
 | `CONFLICT` | 409 | 资源冲突（如乐观锁版本不一致） |
 | `INTERNAL_ERROR` | 500 | 服务器内部错误 |
 | `BILLING_NOT_CONFIGURED` | 503 | 支付 / Webhook 密钥未配置 |
+| `EFFECTS_RENDERER_UNAVAILABLE` | 503 | 特效模式渲染器不可用（effects-renderer 依赖 / chromium-headless-shell 未安装）；请改用快速模式或安装依赖 |
 | `PAYMENT_PROVIDER_ERROR` | 502 | Stripe 下单失败 |
 | `INVALID_SIGNATURE` | 400 | Webhook `Stripe-Signature` 校验失败 |
 | `INVALID_EVENT` | 400 | Webhook 事件负载非法，或金额/币种/套餐与订单不匹配 |
@@ -766,3 +781,4 @@ Prometheus 文本格式（`Content-Type: text/plain; version=0.0.4`）。配置 
 | 2027-01-01 | v1.3 | BYOK 由仅对话扩展到 `/generate`、`/ai/outline` 与 Whisper 转写（生成 / `/analyze`）；DSL 片段新增 `effectType`（`vivid`/`mono`/`vintage`，渲染生效）；主轨 `params.opacity`、`params.cutout` 与 `animIn`/`animOut` 的 `rise`/`zoom` 进入 FFmpeg 成片；字幕 `style.animation` 支持 `fadeIn`/`pop`/`typewriter`。 |
 | 2027-01-02 | v1.5 | 新增 OpenFilm 协议互通端点（`POST /api/projects/:id/interchange/openfilm/import|export`）：OpenFilm 工程 zip / `film.html` 导入为时间线新版本（媒体入库为素材、字幕转文本轨、无法对应项逐条告警），最新时间线导出为含 `film.html` + 字幕 + 媒体的 OpenFilm 工程 zip；导入路由豁免全局 BodyLimit（自行限制 1GB）。 |
 | 2027-01-01 | v1.4 | 新增云端模板端点（`GET/POST/DELETE /api/templates`）；新增支付端点（`GET /api/billing/plans`、`POST /api/billing/checkout`、`POST /api/billing/webhook`、`GET /api/billing/subscription|orders`）；新增 `GET /api/metrics` 运维指标与对应错误码。 |
+| 2027-01-02 | v1.6 | 双渲染模式（WO17）：`POST /api/projects/:id/render` 新增 `mode`（`fast` 默认 / `effects`）与 `quality` 契约说明；渲染行与 WS completed 消息新增 `mode` / `warnings`（特效模式附 `renderSeconds`）；新增 503 `EFFECTS_RENDERER_UNAVAILABLE`（特效渲染器不可用明确失败，不静默回退）；非法 mode → 400。 |

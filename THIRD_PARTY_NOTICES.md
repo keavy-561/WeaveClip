@@ -15,7 +15,7 @@ WeaveClip 坚持“能抄就抄、抄了必须写清楚”的原则。本文件�
 
 | 来源项目 | 许可证 | WeaveClip 中的文件 | 说明 |
 | --- | --- | --- | --- |
-| [openfilm/openfilm](https://github.com/openfilm/openfilm)（OpenFilm Protocol 0.1，规范 `plugins/film/SPEC.md`） | MIT | `server/internal/interchange/openfilm.go`、`server/internal/interchange/convert.go` | **未复制任何 OpenFilm 源码**。WeaveClip 以 Go 独立实现该协议的解析 / 生成（`film.html` ⇄ WeaveClip 时间线 DSL 双向转换、WebVTT 字幕双向），使两边工程可互相导入导出。协议中的 `--of-*` 自定义属性、`overrides`、`data-openfilm-frame-cut` 等名称归 OpenFilm 项目所有；导出的 `film.html` 注明来源协议 |
+| [openfilm/openfilm](https://github.com/openfilm/openfilm)（OpenFilm Protocol 0.1，规范 `plugins/film/SPEC.md`） | MIT | `server/internal/interchange/openfilm.go`、`server/internal/interchange/convert.go` | **未复制任何 OpenFilm 源码**。WeaveClip 以 Go 独立实现该协议的解析 / 生成（`film.html` ⇄ WeaveClip 时间线 DSL 双向转换、WebVTT 字幕双向），使两边工程可互相导入导出。协议中的 `--of-*` 自定义属性、`overrides`、`data-openfilm-frame-cut` 等名称归 OpenFilm 项目所有；导出的 `film.html` 注明来源协议。**另**：`effects-renderer/` 以 npm 运行时依赖方式安装 `openfilm@1.0.0`（MIT，见其包内 LICENSE），驱动其官方 CLI 做特效模式逐帧渲染；WeaveClip 仅编写适配层 `effects-renderer/render.mjs`，未复制、未修改 OpenFilm 源码 |
 
 ## 2. 只参考设计、未复制代码
 

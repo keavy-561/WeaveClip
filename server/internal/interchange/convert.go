@@ -477,13 +477,10 @@ func ExportOpenFilm(tl *ai.DSLTimeline, opts ExportOptions) (*ExportResult, erro
 		if subIdx > 1 && rel == "subtitles/.vtt" {
 			rel = fmt.Sprintf("subtitles/t%d.vtt", subIdx)
 		}
-		cues, styleCSS := textClipsToCues(&track)
+		cues, styleCSS := textClipsToCues(&track, warn)
 		res.Bundle.Subtitles[rel] = RenderWebVTT(cues, styleCSS)
-		id := sanitizeID(track.ID)
+		// 协议严格校验：<track> 只允许 kind/src/srclang/label，多余属性（如 id）会被 OpenFilm 拒收
 		attrs := fmt.Sprintf("kind=\"captions\" src=\"%s\" srclang=\"zh\" label=\"%s\"", html.EscapeString(rel), html.EscapeString(track.Name))
-		if id != "" {
-			attrs += fmt.Sprintf(" id=\"%s\"", html.EscapeString(id))
-		}
 		sections = append(sections, fmt.Sprintf("<section>\n  <track %s>\n</section>", attrs))
 	}
 
@@ -652,6 +649,7 @@ func exportVideoClip(tl *ai.DSLTimeline, clip *ai.DSLClip, fps int, atShift, fad
 		warn("clip %q: asset is not referenceable; skipped from the OpenFilm export", clip.ID)
 		return "", false
 	}
+	warnFastOnlyParams(clip, warn)
 	media[src] = true
 	length := round3(clip.End - clip.Start)
 	frag := "#t="
@@ -757,6 +755,21 @@ func exportVideoClip(tl *ai.DSLTimeline, clip *ai.DSLClip, fps int, atShift, fad
 	return "<" + tag + " " + strings.Join(attrs, " ") + "></" + tag + ">", true
 }
 
+// warnFastOnlyParams 快速模式（FFmpeg）独有、OpenFilm 导出无法携带的参数逐条告警（WO17）。
+func warnFastOnlyParams(clip *ai.DSLClip, warn func(string, ...any)) {
+	if clip.ParamBool("denoise", false) {
+		warn("clip %q: audio denoise is a fast-mode (FFmpeg) feature; not carried into the OpenFilm export", clip.ID)
+	}
+	if clip.ParamBool("interp", false) {
+		warn("clip %q: frame interpolation (minterpolate) is a fast-mode (FFmpeg) feature; not carried into the OpenFilm export", clip.ID)
+	}
+	if v, ok := clip.Params["pitch"]; ok {
+		if b, isBool := v.(bool); isBool && !b {
+			warn("clip %q: pitch preservation toggle is a fast-mode (FFmpeg) feature; OpenFilm keeps pitch by its own resampling", clip.ID)
+		}
+	}
+}
+
 // clipSpeed 片段速度的归一化值（0 视为 1）。
 func clipSpeed(c *ai.DSLClip) float64 {
 	if c.Speed <= 0 {
@@ -771,6 +784,7 @@ func exportAudioClip(clip *ai.DSLClip, fps int, opts ExportOptions, warn func(st
 		warn("clip %q: asset is not referenceable; skipped from the OpenFilm export", clip.ID)
 		return "", false
 	}
+	warnFastOnlyParams(clip, warn)
 	media[src] = true
 	length := round3(clip.End - clip.Start)
 	in := clip.TrimIn
@@ -865,10 +879,16 @@ func sanitizeHex(s string) string {
 }
 
 // textClipsToCues 文本轨 → VTT cue 与 ::cue 样式（取第一条带样式的片段，整轨统一）。
-func textClipsToCues(track *ai.DSLTrack) ([]VTTCue, string) {
+func textClipsToCues(track *ai.DSLTrack, warn func(string, ...any)) ([]VTTCue, string) {
 	cues := make([]VTTCue, 0, len(track.Clips))
 	var styleCSS string
 	for _, clip := range sortedClips(track) {
+		if v, ok := clip.Style["animation"].(string); ok {
+			a := strings.ToLower(strings.TrimSpace(v))
+			if a != "" && a != "none" {
+				warn("caption %q: animation %q is a fast-mode (ASS) feature; WebVTT ::cue cannot animate, exported as static text", clip.ID, v)
+			}
+		}
 		line := "90%"
 		if pos, ok := clip.Style["position"].(string); ok {
 			switch pos {

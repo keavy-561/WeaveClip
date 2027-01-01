@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/weaveclip/server/internal/model"
 	"github.com/weaveclip/server/internal/queue"
@@ -13,13 +14,20 @@ import (
 	"github.com/weaveclip/server/internal/repository"
 )
 
-// RenderService 渲染任务编排（工单 B18）。
+// RenderService 渲染任务编排（工单 B18；双渲染模式 WO17）。
 type RenderService struct {
 	renders   repository.RenderRepository
 	projects  ProjectFinder
 	timelines *TimelineService
 	assets    repository.AssetRepository
 	q         *queue.Queue
+	// effectsCheck 特效模式可用性预检（main 注入 effects.Runner.Available）；nil 时不做预检，worker 兜底报错。
+	effectsCheck func(ctx context.Context) (bool, string)
+}
+
+// SetEffectsAvailability 注入特效渲染可用性预检。
+func (s *RenderService) SetEffectsAvailability(fn func(ctx context.Context) (bool, string)) {
+	s.effectsCheck = fn
 }
 
 // NewRenderService 创建渲染服务。
@@ -29,23 +37,47 @@ func NewRenderService(renders repository.RenderRepository, projects ProjectFinde
 }
 
 // StartRender 取项目最新时间线创建渲染任务并入队。
-var ErrUnsupportedRenderFormat = fmt.Errorf("unsupported render format")
+var (
+	ErrUnsupportedRenderFormat = fmt.Errorf("unsupported render format")
+	ErrUnsupportedRenderMode   = fmt.Errorf("unsupported render mode")
+	ErrEffectsUnavailable      = fmt.Errorf("effects renderer unavailable")
+)
 
-func (s *RenderService) StartRender(projectID, userID uint, format, resolution string, fps int, qualityOpt ...string) (*model.Render, error) {
+// NormalizeRenderMode 渲染模式归一化：空 → fast（默认）；仅 fast|effects。
+func NormalizeRenderMode(mode string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "fast":
+		return "fast", nil
+	case "effects":
+		return "effects", nil
+	default:
+		return "", ErrUnsupportedRenderMode
+	}
+}
+
+func (s *RenderService) StartRender(projectID, userID uint, format, resolution string, fps int, quality, mode string) (*model.Render, error) {
+	canonicalMode, modeErr := NormalizeRenderMode(mode)
+	if modeErr != nil {
+		return nil, modeErr
+	}
+	if canonicalMode == "effects" && s.effectsCheck != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		if ok, reason := s.effectsCheck(ctx); !ok {
+			return nil, fmt.Errorf("%w: %s", ErrEffectsUnavailable, reason)
+		}
+	}
 	canonical, _, _, fmtErr := render.FormatInfo(format)
 	if fmtErr != nil {
 		return nil, ErrUnsupportedRenderFormat
 	}
-	quality := "mid"
-	if len(qualityOpt) > 0 {
-		switch strings.ToLower(strings.TrimSpace(qualityOpt[0])) {
-		case "high":
-			quality = "high"
-		case "low":
-			quality = "low"
-		case "mid", "":
-			quality = "mid"
-		}
+	switch strings.ToLower(strings.TrimSpace(quality)) {
+	case "high":
+		quality = "high"
+	case "low":
+		quality = "low"
+	default:
+		quality = "mid"
 	}
 	proj, err := s.projects.GetProject(projectID, userID)
 	if err != nil {
@@ -67,6 +99,7 @@ func (s *RenderService) StartRender(projectID, userID uint, format, resolution s
 		Format:     canonical,
 		Resolution: resolution,
 		FPS:        fps,
+		Mode:       canonicalMode,
 		Status:     "pending",
 	}
 	if err := s.renders.Create(render); err != nil {
@@ -87,6 +120,7 @@ func (s *RenderService) StartRender(projectID, userID uint, format, resolution s
 		"fps":             fps,
 		"format":          canonical,
 		"quality":         quality,
+		"mode":            canonicalMode,
 		"timelineJson":    json.RawMessage(latest.TimelineJSON),
 		"assetKeys":       assetKeys,
 	})

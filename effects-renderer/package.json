@@ -1,0 +1,17 @@
+{
+  "name": "weaveclip-effects-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WeaveClip effects-mode render adapter: drives the OpenFilm render pipeline (MIT) headlessly over an exported OpenFilm Protocol 0.1 bundle. No renderer logic of its own.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.2" },
+  "scripts": {
+    "render": "node render.mjs",
+    "check": "node render.mjs --check",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "openfilm": "1.0.0"
+  }
+}

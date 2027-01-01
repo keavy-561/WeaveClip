@@ -715,6 +715,17 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 
 ---
 
+## 22. 第十六轮（WO17，2027-01-02）：双渲染模式（快速 FFmpeg / 特效 OpenFilm）
+
+| 工单 | 背景 / 要求 | 实现 |
+|---|---|---|
+| WO17-01 | 用户要求增加双渲染模式：快速模式（默认，现有 Go+FFmpeg，省资源渲染快）与特效模式（浏览器逐帧，支持网页动效与复杂动画）；优先复用 OpenFilm 渲染管线（WO16 已协议互通），同一份时间线 DSL 选引擎，不搞两套工程格式 | 调研实锤：OpenFilm 渲染器规模巨大（render.mjs 3277 行、依赖约 60 模块含 Metal/CUDA/vision）不可 vendoring；npm 包 exports map 不暴露渲染器深路径，但官方 CLI `openfilm film render --no-studio` 可无头驱动其 Playwright Chromium 逐帧管线（POC 3s 640×360 出片 13.1s）。方案：`effects-renderer/` 适配层（npm 安装 openfilm@1.0.0，MIT 运行时依赖，未复制源码）+ Go `internal/effects.Runner`（exec node 适配层，JSON lines 协议 progress/note/result/error，`--check` 自检 node/openfilm/ffmpeg/精确浏览器构建号）；特效分支 `jobs.renderEffects`：DSL → `interchange.ExportOpenFilm` 工程（film.html+WebVTT+媒体本体）→ OpenFilm 出片 → 与快速同一存储布局上传。Remotion 无需评估（OpenFilm 路线已验证可行） |
+| WO17-02 | 导出抽屉加模式选择，记住上次选择；选特效模式前 UI 提示耗时/资源明显更高 | ExportDrawer 模式双卡（快速默认 / 特效），localStorage `weaveclip-render-mode` 记忆；选中特效显示琥珀色成本提示（逐帧渲染、耗时与 CPU/内存明显更高、不支持项逐条列出）；`renderService.start` 传 `mode`；完成后 warnings 逐条展示（`export-warnings`）；中英 i18n |
+| WO17-03 | 两个方向的不支持特性逐条 warnings，不静默丢弃 | 快速→`render.FastModeWarnings`：xfade 白名单外转场、fade/rise/zoom 外动画、vivid/mono/vintage 外 effectType、fadein/pop/typewriter 外字幕动画，逐条列名告警（渲染忽略但如实告知）。特效→导出层 `warnFastOnlyParams`（denoise/interp/pitch）+ 字幕 ASS 动画告警；jobs 层补画质档位说明（OpenFilm 无对应旋钮，CRF 16 固定）、请求分辨率与画布画幅比例差异告警、OpenFilm notes 全量透传。告警落库 `renders.warnings`（迁移 007 / SQLite AutoMigrate）并随 WS completed 与 HTTP 状态下发 |
+| WO17-04 | 特效不可用时的行为 | 明确失败不静默回退：service 预检（`SetEffectsAvailability` 注入 `Runner.Available`，12s 超时）→ 503 `EFFECTS_RENDERER_UNAVAILABLE`；worker 兜底 fail 并提示安装依赖或改用快速模式。环境坑已解：VM 预装 `PLAYWRIGHT_BROWSERS_PATH` 只读且构建号不符，Runner 默认强制 `~/.cache/ms-playwright`（镜像 PLAYWRIGHT_DOWNLOAD_HOST=npmmirror） |
+| WO17-05 | 两个模式各跑一遍测试工程，对比渲染时长与资源占用写进汇报 | 基准工具 `server/cmd/renderbench`（复用 jobs 同一代码路径）+ testdata 两工程（A：3s 640×360 单片段 rise；B：12s 720p 三片段+转场+特效+双字幕动画+降噪）。结果与复现步骤见 `doc/render-modes-benchmark.md`。基准还抓出并修复一个真实互通 Bug：导出 `<track>` 带 `id` 属性被 OpenFilm 严格校验拒收（协议只允许 kind/src/srclang/label），已修 + 回归测试 |
+| WO17-06 | 测试与质量门禁 | Go：effects.Runner（fake script 进度/结果/错误/超时/Available/FromConfig）、FastModeWarnings、导出告警、track 属性回归、service 模式校验/预检 503/payload mode、jobs 特效分支（stub runner：bundle/媒体复制/scale/画幅告警/warnings 落库/不可用失败/runner 错误）。前端 vitest 3 例（默认 fast+成本提示+记忆+mode 入参+warnings 展示、跨挂载记忆与切回、503 后端文案）。gofmt/vet/test -race、tsc/eslint 全过 |
+
 ## 变更记录
 
 | 日期 | 版本 | 变更内容 |
@@ -743,3 +754,4 @@ API 不存在，属数据层限制，UI/交互为真实实现）。
 | 2027-01-01 | v2.9 | 第十三轮（WO14，§19）：后端专项审查收口——Asynq 重试耗尽统一终态钩子（Queue.SetFailureHook + analyze/render 落 failed + 终态通知，mock 内联同路径）；panic 统一恢复并 SkipRetry；渲染 completed 幂等守卫；GetProject/AssetService 不再把 DB 故障伪装 404；asset_handler/gorm_user_repo 错误判断 errors.Is 化；唯一约束冲突按 pg 错误码 23505 精确判定。WO12 申报的后端遗留项全部关闭。 |
 | 2027-01-02 | v3.0 | 第十四轮（WO15，§20）：工程卫生收尾——T01 前端 ESLint 真实接入（eslint9 扁平配置+依赖+锁文件+lint 脚本，7 处违规修复，本机 0 error）；B21 server/server.exe 出库并补 .gitignore；WO5-18 核实死代码已随 UI 2.0 删除并关单。ci lint 强制化改动随工作流补丁待推送。至此账本全部工单关闭（外部凭据/权限类事项除外）。 |
 | 2027-01-02 | v3.1 | 第十五轮（WO16，§21）：OpenFilm 协议互通——调研后确定以协议互通替代代码嵌入；Go `internal/interchange` 独立实现 OpenFilm Protocol 0.1 的 film.html ⇄ 时间线 DSL 双向转换（含 WebVTT 双向），新增导入/导出端点与 BodyLimit 精确豁免，`UploadService.ImportBytes` 供包内媒体入库；编辑器导入/导出入口 + i18n；三方归属声明、api.md v1.5、README 互通章节；Go + vitest 覆盖往返与安全边界。 |
+| 2027-01-02 | v3.2 | 第十六轮（WO17，§22）：双渲染模式——快速（Go+FFmpeg，默认）/ 特效（OpenFilm 浏览器逐帧，npm 运行时依赖 + CLI 适配层 effects-renderer + Go effects.Runner）；同一份 DSL 选引擎；导出抽屉模式选择 + localStorage 记忆 + 特效成本提示；双向不支持特性逐条 warnings 落库下发（迁移 007）；特效不可用 503 明确失败不静默回退；renderbench 双模式基准对比入 doc/render-modes-benchmark.md；基准抓出并修复导出 <track> 多余 id 属性被 OpenFilm 拒收的互通 Bug；api.md v1.6、归属声明更新。 |

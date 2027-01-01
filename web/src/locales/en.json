@@ -265,7 +265,14 @@
       "lightDownload": "Download WebM demo video",
       "lightUnsupported": "This browser cannot record Canvas. Please use the latest Chrome or Edge.",
       "lightFailed": "Light export failed. Please retry or switch browsers.",
-      "lightWatermark": "Weave Web Demo"
+      "lightWatermark": "Weave Web Demo",
+      "mode": "Render mode",
+      "modeFast": "Fast mode",
+      "modeFastDesc": "Go + FFmpeg · light and quick",
+      "modeEffects": "Effects mode",
+      "modeEffectsDesc": "OpenFilm per-frame browser render · web animations",
+      "effectsCostNotice": "Effects mode renders frame by frame: noticeably slower and heavier on CPU/RAM than fast mode. Unsupported filters/animations are listed item by item, never silently dropped.",
+      "warningsTitle": "Render warnings ({{n}})"
     },
     "brand": {
       "title": "Brand Kit",
