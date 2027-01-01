@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -132,7 +133,12 @@ func (s *InterchangeService) ImportOpenFilm(projectID, userID uint, body []byte)
 			importAssets[doc.Tracks[ti].Clips[ci].Src] = true
 		}
 	}
+	srcs := make([]string, 0, len(importAssets))
 	for src := range importAssets {
+		srcs = append(srcs, src)
+	}
+	sort.Strings(srcs) // 入库顺序稳定（响应与日志可复现）
+	for _, src := range srcs {
 		f := resolve(src)
 		if f == nil {
 			continue // 解析不到的素材由转换层告警并跳过，不造假
