@@ -7,10 +7,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// bodyLimitExemptPrefixes 不限请求体大小的路由：本地直传端点（大文件流式）与 WS（工单 WO11-04）。
+// bodyLimitExemptPrefixes 不限请求体大小的路由：本地直传端点（大文件流式）、WS（工单 WO11-04）
+// 与 OpenFilm 工程导入（包内含媒体，handler 自行限制 1GB，WO16）。
 var bodyLimitExemptPrefixes = []string{
 	"/api/mock-storage/",
 	"/ws/",
+	"/api/projects/:id/interchange/openfilm/import",
 }
 
 // BodyLimit 请求体大小上限：超限读取报错，防止 JSON 接口被超大 payload 打爆（工单 WO11-04）。

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -435,4 +436,76 @@ func (s *UploadService) OpenStream(ctx context.Context, storagePath string) (io.
 		return nil, err
 	}
 	return rc, nil
+}
+
+// GuessAssetType 按内容类型/扩展名推断素材类型（video|audio|image）；无法识别返回空串。
+func GuessAssetType(contentType, name string) string {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if i := strings.Index(ct, ";"); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	switch {
+	case strings.HasPrefix(ct, "video/"):
+		return "video"
+	case strings.HasPrefix(ct, "audio/"):
+		return "audio"
+	case strings.HasPrefix(ct, "image/"):
+		return "image"
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v":
+		return "video"
+	case ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac":
+		return "audio"
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp":
+		return "image"
+	}
+	return ""
+}
+
+// ImportBytes 服务端直接入库一段媒体字节（OpenFilm zip 导入等 interchange 场景）：
+// 与直传链路同一存储布局，落库为 ready 并同步执行元数据/缩略图后处理，返回带探针信息的素材。
+func (s *UploadService) ImportBytes(projectID uint, name, contentType string, data []byte) (*model.Asset, error) {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%w: empty file", ErrInvalidUpload)
+	}
+	if int64(len(data)) > MaxUploadSize {
+		return nil, fmt.Errorf("%w: file size %d exceeds limit", ErrInvalidUpload, len(data))
+	}
+	typ := GuessAssetType(contentType, name)
+	if typ == "" {
+		return nil, fmt.Errorf("%w: unsupported media type %q", ErrInvalidUpload, name)
+	}
+	// 只取文件名部分，防路径穿越
+	fileName := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	if fileName == "" || fileName == "." || fileName == "/" {
+		return nil, fmt.Errorf("%w: invalid file name", ErrInvalidUpload)
+	}
+	asset := &model.Asset{ProjectID: projectID, Type: typ, FileName: fileName, Status: "uploading"}
+	if err := s.assets.Create(asset); err != nil {
+		return nil, err
+	}
+	asset.StoragePath = fmt.Sprintf("projects/%d/%d/%s", projectID, asset.ID, fileName)
+	if err := s.assets.Update(asset); err != nil {
+		_ = s.assets.Delete(asset.ID)
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := s.store.Put(ctx, asset.StoragePath, bytes.NewReader(data), int64(len(data)), contentType); err != nil {
+		_ = s.assets.Delete(asset.ID)
+		return nil, fmt.Errorf("%w: %v", ErrStorageMissing, err)
+	}
+	if err := s.assets.UpdateMediaInfo(asset.ID, repository.AssetMediaInfo{Status: "ready", FileSize: int64(len(data))}); err != nil {
+		return nil, err
+	}
+	asset.FileSize = int64(len(data))
+	asset.Status = "ready"
+	// 同步后处理：导入方需要时长/尺寸来换算时间线，不能像直传那样异步
+	s.processAsset(*asset)
+	fresh, err := s.assets.Get(asset.ID)
+	if err != nil {
+		return asset, nil
+	}
+	return fresh, nil
 }

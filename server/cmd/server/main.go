@@ -196,6 +196,9 @@ func main() {
 	}
 	timelineService := service.NewTimelineService(timelineRepo, projectService)
 	timelineHandler := handler.NewTimelineHandler(timelineService)
+	// OpenFilm Protocol 0.1 互通（WO16）
+	interchangeService := service.NewInterchangeService(projectService, assetRepo, uploadService, timelineService, store)
+	interchangeHandler := handler.NewInterchangeHandler(interchangeService)
 
 	// AI 链路（B10-B13）：有 key 走真实 LLM，否则 mock 客户端 + 启发式
 	llmClient := ai.BuildLLMClient(ai.LLMConfig{
@@ -396,6 +399,8 @@ func main() {
 			projects.GET("/:id/timeline", timelineHandler.Get)
 			projects.GET("/:id/timeline/versions", timelineHandler.ListVersions)
 			projects.PUT("/:id/timeline", timelineHandler.Save)
+			projects.POST("/:id/interchange/openfilm/import", interchangeHandler.ImportOpenFilm)
+			projects.POST("/:id/interchange/openfilm/export", interchangeHandler.ExportOpenFilm)
 			projects.POST("/:id/generate", generateHandler.Start)
 			aiRoutes := api.Group("/ai", middleware.Auth())
 			{

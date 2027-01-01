@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Clapperboard, Music, Type, Sticker, Sparkles, Shuffle, Filter, SlidersHorizontal, Wand2,
-  Search, Upload, Plus, WandSparkles, Play,
+  Search, Upload, Plus, WandSparkles, Play, FileArchive,
 } from 'lucide-react';
 import { useAppTranslation } from '@/hooks/useAppTranslation';
 import { useEditorStore, type LeftTool } from '@/stores/editorStore';
@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { cn, isRealApiMode } from '@/lib/utils';
-import { uploadProjectFiles } from '@/services/realWorkflow';
+import { loadEditorProject, uploadProjectFiles } from '@/services/realWorkflow';
+import { interchangeService } from '@/services/interchangeService';
 import { sendPromptToAi } from '@/lib/events';
 import { probeVideoThumbnail } from '@/utils/mediaImport';
 import { AssetInsightSection } from './AssetInsightSection';
@@ -67,6 +68,35 @@ export function LeftLibrary() {
     window.addEventListener('weaveclip:toast', onToast);
     return () => window.removeEventListener('weaveclip:toast', onToast);
   }, []);
+
+  const openFilmInputRef = useRef<HTMLInputElement>(null);
+  const [importingOpenFilm, setImportingOpenFilm] = useState(false);
+
+  // OpenFilm 工程（zip / film.html）导入：媒体入库为项目素材，时间线保存为新版本后重新加载编辑器
+  const handleOpenFilmFile = (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    if (openFilmInputRef.current) openFilmInputRef.current.value = '';
+    if (!isRealApiMode() || !/^\d+$/.test(currentProjectId)) return;
+    setImportingOpenFilm(true);
+    flash(t('editor.openFilm.importing'));
+    void interchangeService
+      .importOpenFilm(currentProjectId, file)
+      .then(async (result) => {
+        await loadEditorProject(currentProjectId);
+        const n = result.warnings.length;
+        flash(
+          n > 0
+            ? t('editor.openFilm.importedWithNotes', { version: result.version, clips: result.importedClips, notes: n })
+            : t('editor.openFilm.imported', { version: result.version, clips: result.importedClips }),
+        );
+      })
+      .catch((err: unknown) => {
+        const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        flash(msg || (err instanceof Error ? err.message : t('editor.openFilm.importFailed')));
+      })
+      .finally(() => setImportingOpenFilm(false));
+  };
 
   const catKeywords: Record<string, string[]> = {
     city: ['城市', '街头', '夜景', '霓虹'],
@@ -261,6 +291,28 @@ export function LeftLibrary() {
                 <Upload size={13} />
                 {t('editor.import')}
               </Button>
+              {isRealApiMode() && /^\d+$/.test(currentProjectId) && (
+                <>
+                  <input
+                    ref={openFilmInputRef}
+                    type="file"
+                    accept=".zip,.html,.htm"
+                    className="hidden"
+                    data-testid="openfilm-file-input"
+                    onChange={(e) => handleOpenFilmFile(e.target.files)}
+                  />
+                  <Button
+                    variant="outline"
+                    className="mt-2 w-full"
+                    disabled={importingOpenFilm}
+                    onClick={() => openFilmInputRef.current?.click()}
+                    data-testid="openfilm-import-btn"
+                  >
+                    <FileArchive size={13} />
+                    {importingOpenFilm ? t('editor.openFilm.importing') : t('editor.openFilm.import')}
+                  </Button>
+                </>
+              )}
             </div>
           </>
         )}

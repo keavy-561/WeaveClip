@@ -101,6 +101,12 @@ flowchart LR
     Worker -->|"WebSocket progress /ws"| Web
 ```
 
+### 🔁 OpenFilm Protocol Interchange
+
+| Part | Implementation |
+| --- | --- |
+| **Interchange (OpenFilm Protocol 0.1)** | [OpenFilm](https://github.com/openfilm/openfilm) (MIT, open-source AI video agent) describes a film as `film.html`; WeaveClip uses a timeline DSL. Because the two rendering stacks differ (Chromium frame rendering vs. FFmpeg), WeaveClip implements the protocol independently in Go (`server/internal/interchange`, no OpenFilm source copied — see `THIRD_PARTY_NOTICES.md`). **Import** `POST /api/projects/:id/interchange/openfilm/import`: upload an OpenFilm project zip (or a single `film.html`); media inside the bundle becomes project assets and `<video>/<img>/<audio>` clips, `#t=in,out`, `speed/volume`, stage boxes, `rotate/opacity`, `overrides.fade` and `<track kind="captions">` subtitles are converted into a new timeline version, with every untranslatable feature reported in `warnings`. **Export** `POST /api/projects/:id/interchange/openfilm/export`: the latest timeline becomes a zip with `film.html` + WebVTT subtitles + media that opens directly in OpenFilm. Entry points live in the editor media panel and the export drawer |
+
 ### 🌐 Landing Page, Unified Auth & Web Demo
 
 | Part | Implementation |

@@ -11,6 +11,12 @@ WeaveClip 坚持“能抄就抄、抄了必须写清楚”的原则。本文件�
 | [openai/codex](https://github.com/openai/codex) `codex-rs/core/src/context_manager/normalize.rs`, `codex-rs/utils/output-truncation/src/lib.rs`, `codex-rs/core/src/compact.rs`, `codex-rs/prompts/templates/compact/*.md` | Apache-2.0 | `server/internal/harness/context.go` | 工具调用/结果配对归一化（移除孤儿结果、补齐缺失结果）、工具输出按字节预算“保留首尾”截断并附说明、超出预算时的 handoff summary 压缩；`SUMMARIZATION_PROMPT` 与 `SUMMARY_PREFIX` 为原文 | Rust → Go；不做精确 token 计数，改为近似估算；摘要以 user 消息回填 |
 | [google/adk-go](https://github.com/google/adk-go) `internal/toolinternal/tool.go` | Apache-2.0 | `server/internal/harness/tool.go` | 工具接口 + 注册表形态、`PanicError`（工具 panic 恢复为错误结果，不拖垮进程） | 去掉对 genai 类型的依赖，改为与厂商无关的 `ToolDeclaration`（JSON Schema） |
 
+## 1b. 协议互通（独立实现，遵循公开协议规范）
+
+| 来源项目 | 许可证 | WeaveClip 中的文件 | 说明 |
+| --- | --- | --- | --- |
+| [openfilm/openfilm](https://github.com/openfilm/openfilm)（OpenFilm Protocol 0.1，规范 `plugins/film/SPEC.md`） | MIT | `server/internal/interchange/openfilm.go`、`server/internal/interchange/convert.go` | **未复制任何 OpenFilm 源码**。WeaveClip 以 Go 独立实现该协议的解析 / 生成（`film.html` ⇄ WeaveClip 时间线 DSL 双向转换、WebVTT 字幕双向），使两边工程可互相导入导出。协议中的 `--of-*` 自定义属性、`overrides`、`data-openfilm-frame-cut` 等名称归 OpenFilm 项目所有；导出的 `film.html` 注明来源协议 |
+
 ## 2. 只参考设计、未复制代码
 
 以下项目在选型与设计阶段被阅读和对比，WeaveClip **没有**从中复制代码，但其公开设计影响了我们的取舍：
@@ -28,6 +34,8 @@ WeaveClip 坚持“能抄就抄、抄了必须写清楚”的原则。本文件�
 | [charmbracelet/crush](https://github.com/charmbracelet/crush) | Go / FSL（非 OSI 标准许可） | **未复制**：许可证含竞争限制，仅做 Go 实现方式参考 |
 
 ## 3. 许可证全文
+
+OpenFilm（openfilm/openfilm）采用 MIT 许可证，正文与下方 MIT 文本相同，版权归属 `Copyright (c) 2026 OpenFilm Contributors`。
 
 ### MIT（earendil-works/pi）
 
